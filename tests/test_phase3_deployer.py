@@ -134,3 +134,29 @@ def test_run_tf_overrides_project_env(monkeypatch):
     monkeypatch.setattr(dep.subprocess, "run", fake_run)
     dep.run_tf(["version"], __import__("pathlib").Path("."))
     assert seen["GOOGLE_CLOUD_PROJECT"] == seen["GOOGLE_PROJECT"] == "sandbox-test"
+
+
+def test_observer_flags_resource_in_wrong_project(run, monkeypatch):
+    d, _ = run
+    (d / "APPLIED.json").write_text("{}")
+    state = {"values": {"root_module": {"resources": [
+        {"address": "google_compute_network.v", "type": "google_compute_network",
+         "values": {"project": "gcp-agentops-platform"}}]}}}
+
+    def fake_tf(args, cwd, timeout=900):
+        return subprocess.CompletedProcess(args, 0, json.dumps(state) if args[0] == "show" else "", "")
+    monkeypatch.setattr(obs, "run_tf", fake_tf)
+    r = obs.check_deployment("r1")
+    assert r["healthy"] is False and r["wrong_project"]
+
+
+def test_observer_healthy_in_sandbox(run, monkeypatch):
+    d, _ = run
+    (d / "APPLIED.json").write_text("{}")
+    state = {"values": {"root_module": {"resources": [
+        {"address": "a", "type": "google_compute_network", "values": {"project": "sandbox-test"}}]}}}
+
+    def fake_tf(args, cwd, timeout=900):
+        return subprocess.CompletedProcess(args, 0, json.dumps(state) if args[0] == "show" else "", "")
+    monkeypatch.setattr(obs, "run_tf", fake_tf)
+    assert obs.check_deployment("r1")["healthy"] is True

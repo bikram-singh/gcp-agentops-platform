@@ -32,6 +32,11 @@ def check_deployment(run_id: str) -> dict:
             return {"healthy": False, "error": "could not read state", "output": (state.stderr or "")[-1500:]}
         resources = json.loads(state.stdout).get("values", {}).get("root_module", {}).get("resources", [])
         by_type: dict[str, int] = {}
+        wrong_project = [
+            f"{r.get('address')} is in project '{r.get('values', {}).get('project')}'"
+            for r in resources
+            if r.get("values", {}).get("project") not in (None, project)
+        ]
         for r in resources:
             by_type[r.get("type", "?")] = by_type.get(r.get("type", "?"), 0) + 1
         drift = run_tf(["plan", "-detailed-exitcode", "-input=false", "-no-color", "-var", f"project_id={project}"], run_dir)
@@ -41,7 +46,8 @@ def check_deployment(run_id: str) -> dict:
         return {"healthy": False, "error": f"{type(exc).__name__}: {exc}"}
     converged = drift.returncode == 0
     return {
-        "healthy": converged and bool(resources),
+        "healthy": converged and bool(resources) and not wrong_project,
+        "wrong_project": wrong_project,
         "resources_in_state": len(resources),
         "by_type": by_type,
         "drift": {"detected": drift.returncode == 2, "plan_failed": drift.returncode == 1,
