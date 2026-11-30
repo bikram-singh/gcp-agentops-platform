@@ -4,6 +4,7 @@ Never raises: auditing must not break a run."""
 import getpass
 import json
 import os
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -35,4 +36,6 @@ def record(event: str, run_id: str, **details) -> dict:
                 row["bq_error"] = str(errors)[:300]
         except Exception as exc:  # noqa: BLE001
             row["bq_error"] = f"{type(exc).__name__}: {str(exc)[:200]}"
+    if "bq_error" in row or "local_error" in row:
+        sys.stderr.write(f"[audit warning] {row.get('bq_error') or row.get('local_error')}\n")
     return row

@@ -160,3 +160,19 @@ def test_observer_healthy_in_sandbox(run, monkeypatch):
         return subprocess.CompletedProcess(args, 0, json.dumps(state) if args[0] == "show" else "", "")
     monkeypatch.setattr(obs, "run_tf", fake_tf)
     assert obs.check_deployment("r1")["healthy"] is True
+
+
+def test_audit_warns_on_failure(tmp_path, monkeypatch, capsys):
+    from agents.common import audit as a
+    monkeypatch.setattr(a.config, "OUTPUT_DIR", str(tmp_path))
+    monkeypatch.setenv("AGENTOPS_AUDIT_TABLE", "p.d.t")
+    import sys, types
+    fake = types.ModuleType("google.cloud.bigquery")
+    def boom(*a, **k):
+        raise RuntimeError("no access")
+    fake.Client = boom
+    monkeypatch.setitem(sys.modules, "google.cloud.bigquery", fake)
+    monkeypatch.setattr(sys.modules["google.cloud"], "bigquery", fake, raising=False)
+    row = a.record("x", "r1")
+    assert "bq_error" in row
+    assert "[audit warning]" in capsys.readouterr().err
