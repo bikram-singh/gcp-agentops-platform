@@ -1,1 +1,2 @@
-# orchestrator agent (Phase TBD, scaffold with the adk-agent-scaffold skill)
+# orchestrator agent
+Phase 1. See agents/orchestrator/agent.py. Run: `python -m scripts.run_local "your request"` (orchestrator) or `adk web agents`.

@@ -1,1 +1,2 @@
-# architect agent (Phase TBD, scaffold with the adk-agent-scaffold skill)
+# architect agent
+Phase 1. See agents/architect/agent.py. Run: `python -m scripts.run_local "your request"` (orchestrator) or `adk web agents`.
