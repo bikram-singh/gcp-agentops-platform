@@ -47,6 +47,10 @@ def _tail(cp: subprocess.CompletedProcess, n: int = 3000) -> str:
 
 
 def _prepare(run_id: str) -> tuple[Path | None, dict | None]:
+    if os.getenv("AGENTOPS_DEPLOY_ENABLED", "true").lower() == "false":
+        return None, {"status": "refused",
+                      "reason": "Planning and deploying are disabled in this environment (design-only). "
+                                "Run the plan, approve and deploy steps from your own machine."}
     if not _RUN_ID.match(run_id):
         return None, {"status": "refused", "reason": "invalid run_id"}
     project = sandbox_project()

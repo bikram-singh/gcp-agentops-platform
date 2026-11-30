@@ -1,0 +1,10 @@
+.venv
+.git
+.env
+output
+tests
+docs
+platform
+__pycache__
+*.pyc
+API_Key.txt
