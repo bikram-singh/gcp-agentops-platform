@@ -21,6 +21,8 @@ Rules:
 - No hardcoded project IDs, no secrets, no service account keys, no public IPs or public buckets.
 - Enable needed APIs with google_project_service (disable_on_destroy = false).
 - GCP resources only. Providers: only hashicorp/google (and hashicorp/random if needed).
+- On every google_service_networking_connection set deletion_policy = "ABANDON" so destroying the stack does not fail
+  while Cloud SQL's producer network is still being cleaned up.
 - Never use provisioner blocks, module blocks, null_resource, local_file or data "external".
 - Every variable except project_id must have a default, so the plan can run non-interactively.
 - Add variable "deletion_protection" (bool, default false) and use it for Cloud SQL and any resource with
