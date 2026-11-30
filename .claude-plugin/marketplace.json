@@ -1,0 +1,11 @@
+{
+  "name": "gcp-agentops-marketplace",
+  "owner": { "name": "Bikram Singh" },
+  "plugins": [
+    {
+      "name": "gcp-agentops",
+      "source": "./plugin",
+      "description": "GCP-only Terraform skills, review subagents and safety hooks for agentic infrastructure work."
+    }
+  ]
+}

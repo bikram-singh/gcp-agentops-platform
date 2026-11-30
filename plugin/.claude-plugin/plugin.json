@@ -1,0 +1,19 @@
+{
+  "name": "gcp-agentops",
+  "version": "0.1.0",
+  "description": "Claude Code toolkit for building GCP-only agentic infrastructure: Terraform skills, review subagents, safety hooks and a GitHub MCP server.",
+  "author": {
+    "name": "Bikram Singh",
+    "url": "https://github.com/bikram-singh"
+  },
+  "homepage": "https://github.com/bikram-singh/gcp-agentops-platform",
+  "repository": "https://github.com/bikram-singh/gcp-agentops-platform",
+  "keywords": [
+    "gcp",
+    "terraform",
+    "adk",
+    "agents",
+    "security",
+    "finops"
+  ]
+}
