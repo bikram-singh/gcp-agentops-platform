@@ -15,6 +15,8 @@ Rules:
 - Provider: hashicorp/google (pin "~> 6.0"), Terraform >= 1.5.
 - Files: versions.tf, variables.tf, main.tf, outputs.tf, README.md (short usage note).
 - Variables: project_id (no default), region (default "asia-south1"), labels map.
+- versions.tf must contain provider "google" { project = var.project_id  region = var.region } so every resource
+  lands in the project passed in, never in a default project.
 - Label every resource that supports labels with app = "agentops".
 - No hardcoded project IDs, no secrets, no service account keys, no public IPs or public buckets.
 - Enable needed APIs with google_project_service (disable_on_destroy = false).

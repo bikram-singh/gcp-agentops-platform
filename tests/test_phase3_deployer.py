@@ -113,3 +113,24 @@ def test_deployer_agents_have_no_destroy_or_approve_tool():
 
 def test_observer_requires_applied(run):
     assert obs.check_deployment("r1")["healthy"] is False
+
+
+def test_guard_blocks_wrong_project():
+    plan = {"resource_changes": [rc("n", "google_compute_network", after={"project": "gcp-agentops-platform"})]}
+    v = guard.evaluate_plan(plan, 0, 100, "sandbox-test")
+    assert any("not the sandbox" in x for x in v)
+    ok = {"resource_changes": [rc("n", "google_compute_network", after={"project": "sandbox-test"})]}
+    assert guard.evaluate_plan(ok, 0, 100, "sandbox-test") == []
+
+
+def test_run_tf_overrides_project_env(monkeypatch):
+    seen = {}
+
+    def fake_run(cmd, **kw):
+        seen.update(kw["env"])
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+    monkeypatch.setenv("GOOGLE_CLOUD_PROJECT", "gcp-agentops-platform")
+    monkeypatch.setenv("AGENTOPS_SANDBOX_PROJECT", "sandbox-test")
+    monkeypatch.setattr(dep.subprocess, "run", fake_run)
+    dep.run_tf(["version"], __import__("pathlib").Path("."))
+    assert seen["GOOGLE_CLOUD_PROJECT"] == seen["GOOGLE_PROJECT"] == "sandbox-test"

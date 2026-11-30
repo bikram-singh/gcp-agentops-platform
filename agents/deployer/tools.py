@@ -35,6 +35,10 @@ def max_monthly_usd() -> float:
 
 def run_tf(args: list[str], cwd: Path, timeout: int = 900) -> subprocess.CompletedProcess:
     env = {**os.environ, "TF_IN_AUTOMATION": "1", "TF_INPUT": "0"}
+    # Never let the platform project (from .env / gcloud) leak in as the provider's default project.
+    sandbox = sandbox_project()
+    for key in ("GOOGLE_PROJECT", "GOOGLE_CLOUD_PROJECT", "GCLOUD_PROJECT", "CLOUDSDK_CORE_PROJECT"):
+        env[key] = sandbox
     return subprocess.run(["terraform", *args], cwd=cwd, capture_output=True, text=True, timeout=timeout, env=env)
 
 
@@ -97,7 +101,7 @@ def plan_terraform(run_id: str) -> dict:
     except (subprocess.TimeoutExpired, json.JSONDecodeError) as exc:
         return {"status": "error", "reason": f"{type(exc).__name__}: {exc}"}
 
-    violations = evaluate_plan(plan_json, cost["total_high"], max_monthly_usd())
+    violations = evaluate_plan(plan_json, cost["total_high"], max_monthly_usd(), project)
     summary = {
         "run_id": run_id,
         "project": project,

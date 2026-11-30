@@ -32,7 +32,7 @@ def _config_refs(plan: dict, address: str, attribute: str) -> list[str]:
     return []
 
 
-def evaluate_plan(plan: dict, cost_high: float, max_monthly_usd: float) -> list[str]:
+def evaluate_plan(plan: dict, cost_high: float, max_monthly_usd: float, project: str | None = None) -> list[str]:
     """Return a list of violations (empty list means the plan may be deployed after human approval)."""
     violations: list[str] = []
     for rc in plan.get("resource_changes", []):
@@ -44,6 +44,10 @@ def evaluate_plan(plan: dict, cost_high: float, max_monthly_usd: float) -> list[
         after = change.get("after") or {}
         if rtype not in ALLOWED_TYPES:
             violations.append(f"{addr}: resource type '{rtype}' is not on the deploy allowlist")
+        if project and after.get("project") not in (None, project):
+            violations.append(f"{addr}: would be created in project '{after.get('project')}', not the sandbox '{project}'")
+        if project and rtype not in {"random_password", "random_id"} and "project" in after and after.get("project") is None:
+            violations.append(f"{addr}: project is not set in the plan, refusing (could land in the wrong project)")
         if actions != ["create"]:
             violations.append(f"{addr}: only 'create' is allowed for a sandbox deploy, plan says {actions}")
         if rtype == "google_project_iam_member":
