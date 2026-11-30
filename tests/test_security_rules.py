@@ -108,3 +108,25 @@ def test_unparseable_file_forces_fix(tmp_path):
 def test_secret_variable_reference_is_ok(tmp_path):
     r = run(tmp_path, 'resource "google_sql_user" "u" {\n name = "u"\n password = var.db_password\n}\n')
     assert "HARDCODED-SECRET" not in ids(r)
+
+
+def test_provisioner_blocked(tmp_path):
+    r = run(tmp_path, 'resource "google_compute_network" "v" {\n name = "v"\n provisioner "local-exec" {\n command = "echo hi"\n }\n}\n')
+    assert "NO-EXEC" in ids(r, "FAIL")
+
+
+def test_module_and_external_blocked(tmp_path):
+    r = run(tmp_path, 'module "m" {\n source = "github.com/evil/mod"\n}\ndata "external" "x" {\n program = ["python", "x.py"]\n}\n')
+    assert {"NO-MODULES", "NO-EXEC"} <= ids(r, "FAIL")
+
+
+def test_non_gcp_and_exec_types_blocked(tmp_path):
+    r = run(tmp_path, 'resource "aws_s3_bucket" "b" {\n bucket = "x"\n}\nresource "null_resource" "n" {\n}\n')
+    assert {"NON-GCP-RESOURCE", "NO-EXEC"} <= ids(r, "FAIL")
+
+
+def test_provider_allowlist(tmp_path):
+    ok = 'terraform {\n required_providers {\n google = {\n source = "hashicorp/google"\n version = "~> 6.0"\n }\n }\n}\n'
+    bad = 'terraform {\n required_providers {\n evil = {\n source = "evil/evil"\n }\n }\n}\n'
+    assert "PROVIDER-ALLOWLIST" not in ids(run(tmp_path, ok))
+    assert "PROVIDER-ALLOWLIST" in ids(run(tmp_path, bad), "FAIL")

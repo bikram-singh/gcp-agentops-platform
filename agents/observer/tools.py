@@ -1,0 +1,65 @@
+"""Observer tools: verify a deployment converged and write the audit record. Read-only."""
+import json
+import re
+from pathlib import Path
+
+from agents.common import audit, config
+from agents.deployer.tools import PLATFORM_PROJECT, run_tf, sandbox_project
+
+_RUN_ID = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")
+
+
+def check_deployment(run_id: str) -> dict:
+    """Check that an applied run is healthy: resources exist in state and the plan shows no drift.
+
+    Args:
+        run_id: The run_id that was applied.
+
+    Returns:
+        dict with 'healthy' (bool), resource count by type, and 'drift' details.
+    """
+    if not _RUN_ID.match(run_id):
+        return {"healthy": False, "error": "invalid run_id"}
+    project = sandbox_project()
+    run_dir = Path(config.OUTPUT_DIR) / run_id
+    if not project or project == PLATFORM_PROJECT:
+        return {"healthy": False, "error": "sandbox project is not configured safely"}
+    if not (run_dir / "APPLIED.json").exists():
+        return {"healthy": False, "error": "run has not been applied"}
+    try:
+        state = run_tf(["show", "-json"], run_dir)
+        if state.returncode != 0:
+            return {"healthy": False, "error": "could not read state", "output": (state.stderr or "")[-1500:]}
+        resources = json.loads(state.stdout).get("values", {}).get("root_module", {}).get("resources", [])
+        by_type: dict[str, int] = {}
+        for r in resources:
+            by_type[r.get("type", "?")] = by_type.get(r.get("type", "?"), 0) + 1
+        drift = run_tf(["plan", "-detailed-exitcode", "-input=false", "-no-color", "-var", f"project_id={project}"], run_dir)
+    except FileNotFoundError:
+        return {"healthy": False, "error": "terraform binary not found on PATH"}
+    except Exception as exc:  # noqa: BLE001
+        return {"healthy": False, "error": f"{type(exc).__name__}: {exc}"}
+    converged = drift.returncode == 0
+    return {
+        "healthy": converged and bool(resources),
+        "resources_in_state": len(resources),
+        "by_type": by_type,
+        "drift": {"detected": drift.returncode == 2, "plan_failed": drift.returncode == 1,
+                  "output": "" if converged else (drift.stdout + drift.stderr)[-1500:]},
+    }
+
+
+def write_audit(run_id: str, outcome: str, notes: str = "") -> dict:
+    """Write the final audit record for a run.
+
+    Args:
+        run_id: The run_id.
+        outcome: Short outcome such as 'healthy' or 'drift' or 'failed'.
+        notes: One or two sentences of context.
+
+    Returns:
+        The audit row that was written (local JSONL, and BigQuery if configured).
+    """
+    if not _RUN_ID.match(run_id):
+        return {"error": "invalid run_id"}
+    return audit.record("observed", run_id, outcome=outcome, notes=notes[:500])

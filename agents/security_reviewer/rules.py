@@ -93,6 +93,50 @@ def load_resources(directory: Path) -> tuple[list[Resource], list[str]]:
     return resources, errors
 
 
+def load_docs(directory: Path) -> list[tuple[str, dict]]:
+    docs = []
+    for tf in sorted(directory.glob("*.tf")):
+        try:
+            docs.append((tf.name, hcl2.loads(tf.read_text(encoding="utf-8"))))
+        except Exception:  # noqa: BLE001 - parse errors are reported by load_resources
+            continue
+    return docs
+
+
+ALLOWED_PROVIDERS = {"hashicorp/google", "hashicorp/google-beta", "hashicorp/random"}
+_IMPLICIT_PROVIDERS = {"google", "google-beta", "random"}
+_EXEC_TYPES = {"null_resource", "local_file", "local_sensitive_file"}
+
+
+def check_docs(docs: list[tuple[str, dict]]) -> list[Finding]:
+    """Checks on raw HCL: anything that could run code on the machine that applies the plan."""
+    out: list[Finding] = []
+    for fname, doc in docs:
+        if doc.get("module"):
+            out.append(Finding("NO-MODULES", "FAIL", fname, "Modules pull code from outside this directory.",
+                               "Inline the resources instead of using a module block."))
+        for block in doc.get("data", []):
+            for dtype in block:
+                if _clean(dtype) == "external":
+                    out.append(Finding("NO-EXEC", "FAIL", fname, "data \"external\" runs a program at plan time.",
+                                       "Remove it."))
+        if any(_clean(k) == "provisioner" for k, _ in walk(doc.get("resource", []))):
+            out.append(Finding("NO-EXEC", "FAIL", fname, "A provisioner block runs commands during apply.",
+                               "Remove every provisioner block."))
+        for tblock in blocks({"terraform": doc.get("terraform", [])}, "terraform"):
+            for rp in blocks(tblock, "required_providers"):
+                for pname, spec in rp.items():
+                    if pname == "__is_block__":
+                        continue
+                    pname = _clean(pname)
+                    source = _clean(spec.get("source")) if isinstance(spec, dict) else None
+                    if (source and source not in ALLOWED_PROVIDERS) or (not source and pname not in _IMPLICIT_PROVIDERS):
+                        out.append(Finding("PROVIDER-ALLOWLIST", "FAIL", fname,
+                                           f"Provider '{source or pname}' is not allowed.",
+                                           "Use only hashicorp/google, hashicorp/google-beta or hashicorp/random."))
+    return out
+
+
 Rule = Callable[[list[Resource]], list[Finding]]
 
 
@@ -234,14 +278,26 @@ def rule_hardcoded_project(resources):
     return out
 
 
-RULES: list[Rule] = [rule_sql_private, rule_sql_peering, rule_open_cidr, rule_public_iam, rule_primitive_roles,
+def rule_gcp_only(resources):
+    out = []
+    for r in resources:
+        if r.type in _EXEC_TYPES:
+            out.append(Finding("NO-EXEC", "FAIL", r.addr, f"{r.type} is not allowed (can run code or write files).",
+                               "Remove it."))
+        elif not r.type.startswith(("google_", "random_")):
+            out.append(Finding("NON-GCP-RESOURCE", "FAIL", r.addr, "Only GCP (google_*) resources are allowed.",
+                               "Replace it with an equivalent Google Cloud resource."))
+    return out
+
+
+RULES: list[Rule] = [rule_gcp_only, rule_sql_private, rule_sql_peering, rule_open_cidr, rule_public_iam, rule_primitive_roles,
                      rule_sa_key, rule_bucket, rule_hardcoded_secret, rule_run_ingress, rule_cmek, rule_labels,
                      rule_hardcoded_project]
 
 
 def review_directory(directory: Path) -> dict:
     resources, errors = load_resources(directory)
-    findings: list[Finding] = []
+    findings: list[Finding] = list(check_docs(load_docs(directory)))
     for rule in RULES:
         findings.extend(rule(resources))
     fails = [f for f in findings if f.severity == "FAIL"]

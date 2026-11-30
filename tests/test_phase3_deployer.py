@@ -1,0 +1,115 @@
+import json
+import subprocess
+
+import pytest
+
+from agents.deployer import approval, guard, tools as dep
+from agents.observer import tools as obs
+from tests.test_security_rules import GOOD
+
+
+def rc(addr, rtype, actions=("create",), after=None):
+    return {"address": addr, "type": rtype, "change": {"actions": list(actions), "after": after or {}}}
+
+
+def test_guard_allows_simple_create():
+    plan = {"resource_changes": [rc("a", "google_compute_network"), rc("b", "random_password")]}
+    assert guard.evaluate_plan(plan, 10, 100) == []
+
+
+def test_guard_blocks_type_update_delete_and_cost():
+    plan = {"resource_changes": [rc("a", "google_dns_managed_zone"), rc("b", "google_compute_network", ("delete",))]}
+    v = guard.evaluate_plan(plan, 500, 100)
+    assert len(v) == 3 and any("cost" in x for x in v)
+
+
+def test_guard_iam_rules():
+    bad = {"resource_changes": [
+        rc("i1", "google_project_iam_member", after={"role": "roles/editor", "member": "serviceAccount:x@y"}),
+        rc("i2", "google_project_iam_member", after={"role": "roles/run.invoker", "member": "user:a@b.com"})]}
+    assert len(guard.evaluate_plan(bad, 0, 100)) == 2
+    unknown = {"resource_changes": [rc("i3", "google_project_iam_member", after={"role": "roles/run.invoker"})],
+               "configuration": {"root_module": {"resources": [
+                   {"address": "i3", "expressions": {"member": {"references": ["google_service_account.app.email"]}}}]}}}
+    assert guard.evaluate_plan(unknown, 0, 100) == []
+
+
+def test_guard_sql_deletion_protection():
+    plan = {"resource_changes": [rc("s", "google_sql_database_instance", after={"deletion_protection": True})]}
+    assert any("deletion_protection" in x for x in guard.evaluate_plan(plan, 0, 100))
+
+
+@pytest.fixture
+def run(tmp_path, monkeypatch):
+    monkeypatch.setattr(dep.config, "OUTPUT_DIR", str(tmp_path))
+    monkeypatch.setattr(dep.audit.config, "OUTPUT_DIR", str(tmp_path))
+    monkeypatch.setattr(obs.config, "OUTPUT_DIR", str(tmp_path))
+    monkeypatch.setattr(dep.estimate_cost.__globals__["config"], "OUTPUT_DIR", str(tmp_path))
+    monkeypatch.setenv("AGENTOPS_SANDBOX_PROJECT", "sandbox-test")
+    d = tmp_path / "r1"
+    d.mkdir()
+    (d / "main.tf").write_text(GOOD)
+    calls = []
+
+    def fake_tf(args, cwd, timeout=900):
+        calls.append(args[0])
+        if args[0] == "show":
+            return subprocess.CompletedProcess(args, 0, json.dumps({"resource_changes": [rc("n", "google_compute_network")]}), "")
+        (cwd / "tfplan").write_bytes(b"plan-bytes")
+        return subprocess.CompletedProcess(args, 0, "ok", "")
+    monkeypatch.setattr(dep, "run_tf", fake_tf)
+    monkeypatch.setattr(obs, "run_tf", fake_tf)
+    return d, calls
+
+
+def test_refuses_platform_project(run, monkeypatch):
+    monkeypatch.setenv("AGENTOPS_SANDBOX_PROJECT", "gcp-agentops-platform")
+    assert dep.plan_terraform("r1")["status"] == "refused"
+    assert dep.apply_plan("r1")["status"] == "refused"
+
+
+def test_plan_blocks_insecure_terraform(run):
+    from tests.test_security_rules import BAD
+    (run[0] / "main.tf").write_text(BAD)
+    assert dep.plan_terraform("r1")["status"] == "blocked"
+    assert "plan" not in run[1]
+
+
+def test_apply_requires_approval_and_detects_tampering(run):
+    d, calls = run
+    assert dep.plan_terraform("r1")["status"] == "planned"
+    assert dep.apply_plan("r1")["status"] == "refused" and "apply" not in calls
+    ok, _ = approval.write_approval(d)
+    assert ok
+    (d / "extra.tf").write_text('resource "google_compute_network" "x" {\n name = "x"\n}\n')  # change after approval
+    r = dep.apply_plan("r1")
+    assert r["status"] == "refused" and "stale" in r["reason"] and "apply" not in calls
+
+
+def test_approved_apply_then_observe(run):
+    d, calls = run
+    dep.plan_terraform("r1")
+    approval.write_approval(d)
+    assert dep.apply_plan("r1")["status"] == "applied" and "apply" in calls
+    assert dep.apply_plan("r1")["status"] == "refused"  # no double apply
+    audit_lines = (d.parent / "audit.jsonl").read_text().splitlines()
+    assert {json.loads(x)["event"] for x in audit_lines} >= {"planned", "applied"}
+
+
+def test_cannot_approve_failed_plan(run):
+    d, _ = run
+    dep.plan_terraform("r1")
+    s = json.loads((d / "plan_summary.json").read_text())
+    s["guard_passed"] = False
+    (d / "plan_summary.json").write_text(json.dumps(s))
+    assert approval.write_approval(d)[0] is False
+
+
+def test_deployer_agents_have_no_destroy_or_approve_tool():
+    from agents.deployer.agent import deployer_applier, deployer_planner
+    assert {t.__name__ for t in deployer_planner.tools} == {"plan_terraform"}
+    assert {t.__name__ for t in deployer_applier.tools} == {"apply_plan"}
+
+
+def test_observer_requires_applied(run):
+    assert obs.check_deployment("r1")["healthy"] is False

@@ -18,7 +18,11 @@ Rules:
 - Label every resource that supports labels with app = "agentops".
 - No hardcoded project IDs, no secrets, no service account keys, no public IPs or public buckets.
 - Enable needed APIs with google_project_service (disable_on_destroy = false).
-- GCP resources only.
+- GCP resources only. Providers: only hashicorp/google (and hashicorp/random if needed).
+- Never use provisioner blocks, module blocks, null_resource, local_file or data "external".
+- Every variable except project_id must have a default, so the plan can run non-interactively.
+- Add variable "deletion_protection" (bool, default false) and use it for Cloud SQL and any resource with
+  deletion protection, so sandbox test deployments can be destroyed.
 - Cloud SQL with private IP needs a google_compute_global_address (VPC_PEERING) and a
   google_service_networking_connection; make the instance depend on the connection.
 - Prefer a customer-managed key (google_kms_key_ring + google_kms_crypto_key) for Cloud SQL and buckets

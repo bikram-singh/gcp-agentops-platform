@@ -1,13 +1,15 @@
-"""Orchestrator (Phase 2).
+"""Orchestrator (Phase 3), plan pipeline.
 
-request -> Architect -> [Terraform generator -> Security reviewer] x up to 3 (stops on PASS) -> FinOps
+request -> Architect -> [Terraform generator -> Security reviewer] x up to 3 (stops on PASS)
+        -> FinOps -> Deployer (PLAN only, guard checks)
 
-Phase 3 adds the human approval step, Deployer and Observer. Data moves between agents through
-session state (each agent's output_key).
+It stops there. A human approves with `python -m scripts.approve <run_id>`, then the deploy
+pipeline (orchestrator/deploy.py: apply, then observe) runs via `python -m scripts.deploy_local <run_id>`.
 """
 from google.adk.agents import LoopAgent, SequentialAgent
 
 from agents.architect.agent import architect_agent
+from agents.deployer.agent import deployer_planner
 from agents.finops.agent import finops_agent
 from agents.security_reviewer.agent import security_reviewer_agent
 from agents.terraform_generator.agent import terraform_generator_agent
@@ -21,6 +23,6 @@ build_and_review = LoopAgent(
 
 root_agent = SequentialAgent(
     name="orchestrator",
-    description="GCP AgentOps pipeline: design, generate and review Terraform, estimate cost (plan-only).",
-    sub_agents=[architect_agent, build_and_review, finops_agent],
+    description="GCP AgentOps plan pipeline: design, generate and review Terraform, cost it, plan it. Never deploys.",
+    sub_agents=[architect_agent, build_and_review, finops_agent, deployer_planner],
 )

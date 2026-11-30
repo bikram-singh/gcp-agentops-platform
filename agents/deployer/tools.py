@@ -1,0 +1,161 @@
+"""Deployer tools. Two actions only: plan (read-only) and apply (an approved, saved plan).
+
+There is deliberately NO destroy tool here: teardown is a human command (scripts/teardown.py).
+Guards: sandbox project only, never the platform project, static security review first, resource
+allowlist, create-only changes, cost cap, and a human approval fingerprint before apply.
+"""
+import json
+import os
+import re
+import subprocess
+from datetime import datetime, timezone
+from pathlib import Path
+
+from agents.common import audit, config
+from agents.finops.tools import estimate_cost
+from agents.security_reviewer.rules import review_directory
+
+from .approval import check_approval, plan_fingerprint
+from .guard import evaluate_plan, summarize_plan
+
+PLATFORM_PROJECT = "gcp-agentops-platform"
+_RUN_ID = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")
+
+
+def sandbox_project() -> str:
+    return os.getenv("AGENTOPS_SANDBOX_PROJECT", "gcp-agentops-sandbox").strip()
+
+
+def max_monthly_usd() -> float:
+    try:
+        return float(os.getenv("AGENTOPS_MAX_MONTHLY_USD", "100"))
+    except ValueError:
+        return 100.0
+
+
+def run_tf(args: list[str], cwd: Path, timeout: int = 900) -> subprocess.CompletedProcess:
+    env = {**os.environ, "TF_IN_AUTOMATION": "1", "TF_INPUT": "0"}
+    return subprocess.run(["terraform", *args], cwd=cwd, capture_output=True, text=True, timeout=timeout, env=env)
+
+
+def _tail(cp: subprocess.CompletedProcess, n: int = 3000) -> str:
+    return (cp.stdout + cp.stderr)[-n:]
+
+
+def _prepare(run_id: str) -> tuple[Path | None, dict | None]:
+    if not _RUN_ID.match(run_id):
+        return None, {"status": "refused", "reason": "invalid run_id"}
+    project = sandbox_project()
+    if not project or project == PLATFORM_PROJECT:
+        return None, {"status": "refused", "reason": "AGENTOPS_SANDBOX_PROJECT must be set to a project other than the platform project"}
+    run_dir = Path(config.OUTPUT_DIR) / run_id
+    if not run_dir.is_dir():
+        return None, {"status": "refused", "reason": f"no Terraform files for run_id {run_id!r}"}
+    return run_dir, None
+
+
+def plan_terraform(run_id: str) -> dict:
+    """Create a saved Terraform plan for the sandbox project and check it against the deploy guard.
+
+    Nothing is created in GCP. The result says whether the plan is allowed to be approved.
+
+    Args:
+        run_id: The run_id of the generated Terraform.
+
+    Returns:
+        dict with status ('planned', 'blocked', 'refused' or 'error'), project, resource summary,
+        cost estimate, violations and next steps for the human.
+    """
+    run_dir, refusal = _prepare(run_id)
+    if refusal:
+        return refusal
+    project = sandbox_project()
+
+    review = review_directory(run_dir)
+    if review["verdict"] != "PASS":
+        fails = [f"{f['rule']}: {f['resource']}: {f['message']}" for f in review["findings"] if f["severity"] == "FAIL"]
+        audit.record("plan_blocked", run_id, project=project, reason="security review", violations=fails)
+        return {"status": "blocked", "violations": fails + review["parse_errors"]}
+
+    cost = estimate_cost(run_id)
+    if "error" in cost:
+        return {"status": "error", "reason": cost["error"]}
+
+    try:
+        init = run_tf(["init", "-input=false", "-no-color"], run_dir)
+        if init.returncode != 0:
+            return {"status": "error", "step": "init", "output": _tail(init)}
+        plan = run_tf(["plan", "-input=false", "-no-color", "-out=tfplan", "-var", f"project_id={project}"], run_dir)
+        if plan.returncode != 0:
+            return {"status": "error", "step": "plan", "output": _tail(plan)}
+        shown = run_tf(["show", "-json", "tfplan"], run_dir)
+        if shown.returncode != 0:
+            return {"status": "error", "step": "show", "output": _tail(shown)}
+        plan_json = json.loads(shown.stdout)
+    except FileNotFoundError:
+        return {"status": "error", "reason": "terraform binary not found on PATH"}
+    except (subprocess.TimeoutExpired, json.JSONDecodeError) as exc:
+        return {"status": "error", "reason": f"{type(exc).__name__}: {exc}"}
+
+    violations = evaluate_plan(plan_json, cost["total_high"], max_monthly_usd())
+    summary = {
+        "run_id": run_id,
+        "project": project,
+        "planned_at": datetime.now(timezone.utc).isoformat(),
+        "guard_passed": not violations,
+        "violations": violations,
+        "resources": summarize_plan(plan_json),
+        "cost": {"low": cost["total_low"], "high": cost["total_high"], "cap": max_monthly_usd()},
+        "fingerprint": plan_fingerprint(run_dir),
+    }
+    (run_dir / "plan_summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
+    audit.record("planned", run_id, project=project, guard_passed=not violations, total=summary["resources"]["total"])
+    if violations:
+        return {"status": "blocked", "violations": violations}
+    return {
+        "status": "planned",
+        "project": project,
+        "resources": summary["resources"],
+        "cost": summary["cost"],
+        "next_steps": [f"python -m scripts.approve {run_id}", f"python -m scripts.deploy_local {run_id}",
+                       f"python -m scripts.teardown {run_id}  (destroy when finished)"],
+    }
+
+
+def apply_plan(run_id: str) -> dict:
+    """Apply the saved, human-approved plan to the sandbox project. Refuses if not approved.
+
+    Args:
+        run_id: The run_id that was planned and approved.
+
+    Returns:
+        dict with status ('applied', 'refused' or 'error') and output.
+    """
+    run_dir, refusal = _prepare(run_id)
+    if refusal:
+        return refusal
+    if (run_dir / "APPLIED.json").exists():
+        return {"status": "refused", "reason": "this run was already applied; plan again for changes"}
+    ok, reason = check_approval(run_dir)
+    if not ok:
+        audit.record("apply_refused", run_id, reason=reason)
+        return {"status": "refused", "reason": reason}
+    summary = json.loads((run_dir / "plan_summary.json").read_text(encoding="utf-8"))
+    if summary["project"] != sandbox_project():
+        return {"status": "refused", "reason": "sandbox project changed since planning; plan again"}
+    try:
+        result = run_tf(["apply", "-input=false", "-no-color", "tfplan"], run_dir, timeout=1800)
+    except FileNotFoundError:
+        return {"status": "error", "reason": "terraform binary not found on PATH"}
+    except subprocess.TimeoutExpired:
+        audit.record("apply_timeout", run_id)
+        return {"status": "error", "reason": "terraform apply timed out; check the sandbox project and state"}
+    if result.returncode != 0:
+        audit.record("apply_failed", run_id, project=summary["project"])
+        return {"status": "error", "step": "apply", "output": _tail(result)}
+    (run_dir / "APPLIED.json").write_text(
+        json.dumps({"run_id": run_id, "project": summary["project"],
+                    "applied_at": datetime.now(timezone.utc).isoformat()}, indent=2), encoding="utf-8")
+    audit.record("applied", run_id, project=summary["project"], resources=summary["resources"]["total"])
+    return {"status": "applied", "project": summary["project"], "resources": summary["resources"]["total"],
+            "output": _tail(result, 1500), "reminder": f"destroy when finished: python -m scripts.teardown {run_id}"}

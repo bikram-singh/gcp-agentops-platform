@@ -63,7 +63,7 @@ def test_cost_estimate_errors(out):
 
 
 def test_orchestrator_wiring():
-    assert [a.name for a in root_agent.sub_agents] == ["architect", "build_and_review", "finops"]
+    assert [a.name for a in root_agent.sub_agents] == ["architect", "build_and_review", "finops", "deployer_planner"]
     assert [a.name for a in build_and_review.sub_agents] == ["terraform_generator", "security_reviewer"]
     assert build_and_review.max_iterations == 3
 

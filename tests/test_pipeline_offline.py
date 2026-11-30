@@ -11,6 +11,10 @@ from google.adk.runners import Runner
 from google.adk.sessions import InMemorySessionService
 from google.genai import types
 
+import json
+import subprocess
+
+from agents.deployer import tools as dep_tools
 from agents.finops import tools as finops_tools
 from agents.orchestrator import agent as orch
 from agents.security_reviewer import tools as sec_tools
@@ -39,14 +43,25 @@ def fake(script):
 
 @pytest.fixture
 def wired(tmp_path, monkeypatch):
-    for mod in (gen_tools, sec_tools.config, finops_tools.config):
+    for mod in (gen_tools, sec_tools.config, finops_tools.config, dep_tools.config):
         monkeypatch.setattr(mod, "OUTPUT_DIR", str(tmp_path))
     monkeypatch.setattr(gen_tools.shutil, "which", lambda _: None)  # skip real terraform
+    monkeypatch.setenv("AGENTOPS_SANDBOX_PROJECT", "sandbox-test")
+    monkeypatch.setattr(dep_tools.audit.config, "OUTPUT_DIR", str(tmp_path))
+    plan = {"resource_changes": [
+        {"address": "google_compute_network.v", "type": "google_compute_network",
+         "change": {"actions": ["create"], "after": {}}}]}
+
+    def fake_tf(args, cwd, timeout=900):
+        out = json.dumps(plan) if args[0] == "show" else "ok"
+        return subprocess.CompletedProcess(args, 0, out, "")
+    monkeypatch.setattr(dep_tools, "run_tf", fake_tf)
     agents = {
         "architect": orch.architect_agent,
         "gen": orch.terraform_generator_agent,
         "rev": orch.security_reviewer_agent,
         "fin": orch.finops_agent,
+        "plan": orch.deployer_planner,
     }
     originals = {k: a.model for k, a in agents.items()}
     models = {
@@ -64,6 +79,7 @@ def wired(tmp_path, monkeypatch):
             ("call", "review_terraform", {"run_id": "demo"}), ("text", "VERDICT: PASS"),
         ]),
         "fin": fake([("call", "estimate_cost", {"run_id": "demo"}), ("text", "about USD 7-27 per month (estimate)")]),
+        "plan": fake([("call", "plan_terraform", {"run_id": "demo"}), ("text", "planned; nothing created")]),
     }
     for k, a in agents.items():
         a.model = models[k]
@@ -90,10 +106,14 @@ def run_pipeline():
 def test_fix_loop_then_pass_then_finops(wired, tmp_path):
     authors, state = run_pipeline()
     assert authors == ["architect", "terraform_generator", "security_reviewer",
-                       "terraform_generator", "security_reviewer", "finops"]
+                       "terraform_generator", "security_reviewer", "finops", "deployer_planner"]
     assert "VERDICT: PASS" in state["security_review"]
     assert "attempt 2" in state["terraform_result"]
     assert "estimate" in state["cost_estimate"]
+    assert "nothing created" in state["deploy_plan"]
+    summary = json.loads((tmp_path / "demo" / "plan_summary.json").read_text())
+    assert summary["guard_passed"] and summary["project"] == "sandbox-test"
+    assert not (tmp_path / "demo" / "APPROVAL.json").exists()  # agents cannot approve
     assert (tmp_path / "demo" / "main.tf").read_text() == GOOD  # second attempt overwrote the first
     # attempt 2 saw attempt 1's feedback injected into its instructions
     assert any("VERDICT: FIX" in s for s in wired["gen"].seen_instructions)
