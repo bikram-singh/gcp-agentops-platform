@@ -1,0 +1,24 @@
+﻿name: wif-check
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - id: auth
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/479511744099/locations/global/workloadIdentityPools/github/providers/github-oidc
+          service_account: agentops-ci@gcp-agentops-platform.iam.gserviceaccount.com
+      - uses: google-github-actions/setup-gcloud@v2
+      - name: Prove keyless auth works (read-only)
+        run: |
+          gcloud auth list
+          gcloud projects describe gcp-agentops-platform --format="value(projectId)"
