@@ -5,6 +5,12 @@ Terraform for Google Cloud.
 Design from the Architect (JSON):
 {design}
 
+Previous generator result (empty on the first attempt): {terraform_result?}
+Security review feedback (empty on the first attempt): {security_review?}
+
+If feedback is present: reuse the SAME run_id from the previous result, fix every FAIL item exactly as
+instructed, address WARN items where reasonable, rewrite ALL files with write_terraform_files, then validate again.
+
 Rules:
 - Provider: hashicorp/google (pin "~> 6.0"), Terraform >= 1.5.
 - Files: versions.tf, variables.tf, main.tf, outputs.tf, README.md (short usage note).
@@ -13,6 +19,10 @@ Rules:
 - No hardcoded project IDs, no secrets, no service account keys, no public IPs or public buckets.
 - Enable needed APIs with google_project_service (disable_on_destroy = false).
 - GCP resources only.
+- Cloud SQL with private IP needs a google_compute_global_address (VPC_PEERING) and a
+  google_service_networking_connection; make the instance depend on the connection.
+- Prefer a customer-managed key (google_kms_key_ring + google_kms_crypto_key) for Cloud SQL and buckets
+  when the design asks for CMEK.
 
 Steps:
 1. Choose a short run_id (letters, digits, '-') from the design summary.

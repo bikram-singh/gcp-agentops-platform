@@ -1,0 +1,257 @@
+"""Deterministic security rules for generated Terraform (GCP only).
+
+Rules run on parsed HCL, not on an LLM's opinion, so results are repeatable. Each finding has a
+severity: FAIL (blocks, generator must fix) or WARN (reported, should be addressed).
+"""
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from typing import Any, Callable
+
+import hcl2
+
+
+@dataclass
+class Finding:
+    rule: str
+    severity: str  # "FAIL" | "WARN"
+    resource: str
+    message: str
+    fix: str
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+
+@dataclass
+class Resource:
+    type: str
+    name: str
+    body: dict
+    file: str
+
+    @property
+    def addr(self) -> str:
+        return f"{self.type}.{self.name}"
+
+
+def _clean(v: Any) -> Any:
+    """hcl2 may keep quotes on strings; normalise."""
+    if isinstance(v, str) and len(v) >= 2 and v[0] == '"' and v[-1] == '"':
+        return v[1:-1]
+    return v
+
+
+def is_ref(v: Any) -> bool:
+    """True when the value is an expression (variable/resource reference), not a literal."""
+    v = _clean(v)
+    return isinstance(v, str) and (v.startswith("${") or v.startswith("var.") or v.startswith("local."))
+
+
+def blocks(body: dict, name: str) -> list[dict]:
+    v = body.get(name)
+    if v is None:
+        return []
+    if isinstance(v, dict):
+        return [v]
+    return [x for x in v if isinstance(x, dict)]
+
+
+def attr(body: dict, name: str, default: Any = None) -> Any:
+    v = body.get(name, default)
+    if isinstance(v, list) and len(v) == 1 and not isinstance(v[0], dict):
+        v = v[0]
+    return _clean(v)
+
+
+def walk(obj: Any):
+    """Yield (key, value) for every attribute in a nested body."""
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            yield k, v
+            yield from walk(v)
+    elif isinstance(obj, list):
+        for item in obj:
+            yield from walk(item)
+
+
+def load_resources(directory: Path) -> tuple[list[Resource], list[str]]:
+    resources: list[Resource] = []
+    errors: list[str] = []
+    for tf in sorted(directory.glob("*.tf")):
+        try:
+            data = hcl2.loads(tf.read_text(encoding="utf-8"))
+        except Exception as exc:  # noqa: BLE001
+            errors.append(f"{tf.name}: could not parse ({str(exc)[:120]})")
+            continue
+        for block in data.get("resource", []):
+            for rtype, named in block.items():
+                for rname, body in named.items():
+                    if isinstance(body, dict):
+                        resources.append(Resource(_clean(rtype), _clean(rname), body, tf.name))
+    return resources, errors
+
+
+Rule = Callable[[list[Resource]], list[Finding]]
+
+
+def _of(resources: list[Resource], rtype: str) -> list[Resource]:
+    return [r for r in resources if r.type == rtype]
+
+
+def rule_sql_private(resources):
+    out = []
+    for r in _of(resources, "google_sql_database_instance"):
+        ipc = [ic for s in blocks(r.body, "settings") for ic in blocks(s, "ip_configuration")]
+        private = any(attr(ic, "ipv4_enabled") is False and attr(ic, "private_network") for ic in ipc)
+        if not private:
+            out.append(Finding("SQL-PRIVATE", "FAIL", r.addr,
+                               "Cloud SQL must use private IP only (ipv4_enabled=false and private_network set).",
+                               "Add settings.ip_configuration { ipv4_enabled = false, private_network = <vpc id> }."))
+    return out
+
+
+def rule_sql_peering(resources):
+    sqls = [r for r in _of(resources, "google_sql_database_instance")]
+    if sqls and not _of(resources, "google_service_networking_connection"):
+        return [Finding("SQL-PEERING", "FAIL", sqls[0].addr,
+                        "Cloud SQL private IP needs private services access, but no google_service_networking_connection exists.",
+                        "Add google_compute_global_address (VPC_PEERING) and google_service_networking_connection, and make the instance depend on it.")]
+    return []
+
+
+def rule_open_cidr(resources):
+    out = []
+    for r in resources:
+        if r.type == "google_compute_firewall" and str(attr(r.body, "direction", "INGRESS")).upper() == "EGRESS":
+            continue
+        if any(_clean(v) == "0.0.0.0/0" for _, v in walk(r.body) if isinstance(v, (str, list)) for v in (v if isinstance(v, list) else [v])):
+            out.append(Finding("OPEN-CIDR", "FAIL", r.addr, "Resource allows 0.0.0.0/0.",
+                               "Restrict to specific CIDR ranges or use IAP/private access."))
+    return out
+
+
+def rule_public_iam(resources):
+    out = []
+    for r in resources:
+        for k, v in walk(r.body):
+            for item in (v if isinstance(v, list) else [v]):
+                if _clean(item) in ("allUsers", "allAuthenticatedUsers"):
+                    out.append(Finding("PUBLIC-IAM", "FAIL", r.addr, f"Grants access to {_clean(item)}.",
+                                       "Grant to specific service accounts or groups instead."))
+    return out
+
+
+def rule_primitive_roles(resources):
+    out = []
+    for r in resources:
+        for k, v in walk(r.body):
+            for item in (v if isinstance(v, list) else [v]):
+                if _clean(item) in ("roles/owner", "roles/editor"):
+                    out.append(Finding("PRIMITIVE-ROLE", "FAIL", r.addr, f"Uses primitive role {_clean(item)}.",
+                                       "Use a narrowly scoped predefined or custom role."))
+    return out
+
+
+def rule_sa_key(resources):
+    return [Finding("SA-KEY", "FAIL", r.addr, "Service account keys are not allowed.",
+                    "Remove it; use Workload Identity / attached service accounts.")
+            for r in _of(resources, "google_service_account_key")]
+
+
+def rule_bucket(resources):
+    out = []
+    for r in _of(resources, "google_storage_bucket"):
+        if attr(r.body, "uniform_bucket_level_access") is not True:
+            out.append(Finding("BUCKET-UBLA", "FAIL", r.addr, "Bucket must enable uniform bucket-level access.",
+                               "Set uniform_bucket_level_access = true."))
+        if str(attr(r.body, "public_access_prevention", "")).lower() != "enforced":
+            out.append(Finding("BUCKET-PAP", "WARN", r.addr, "public_access_prevention is not 'enforced'.",
+                               'Set public_access_prevention = "enforced".'))
+    return out
+
+
+_SECRET_KEYS = ("password", "secret", "private_key", "api_key", "token")
+
+
+def rule_hardcoded_secret(resources):
+    out = []
+    for r in resources:
+        if r.type in ("google_secret_manager_secret", "google_secret_manager_secret_iam_member"):
+            continue
+        for k, v in walk(r.body):
+            kk = str(_clean(k)).lower()
+            if any(s in kk for s in _SECRET_KEYS) and kk not in ("secret_id", "secret"):
+                for item in (v if isinstance(v, list) else [v]):
+                    item = _clean(item)
+                    if isinstance(item, str) and item and not is_ref(item):
+                        out.append(Finding("HARDCODED-SECRET", "FAIL", r.addr,
+                                           f"Attribute '{kk}' looks like a hardcoded secret.",
+                                           "Use a variable marked sensitive or read from Secret Manager."))
+    return out
+
+
+def rule_run_ingress(resources):
+    out = []
+    for r in _of(resources, "google_cloud_run_v2_service"):
+        ing = attr(r.body, "ingress")
+        if ing is None or str(ing) == "INGRESS_TRAFFIC_ALL":
+            out.append(Finding("RUN-INGRESS", "WARN", r.addr, "Cloud Run ingress is public (default or ALL).",
+                               "Use INGRESS_TRAFFIC_INTERNAL_ONLY or INTERNAL_LOAD_BALANCER unless public access is intended."))
+    return out
+
+
+_CMEK_HINT = {"google_sql_database_instance": "encryption_key_name", "google_storage_bucket": "encryption"}
+
+
+def rule_cmek(resources):
+    out = []
+    for r in resources:
+        key = _CMEK_HINT.get(r.type)
+        if key and not r.body.get(key):
+            out.append(Finding("CMEK", "WARN", r.addr, "No customer-managed encryption key configured.",
+                               "Add a google_kms_crypto_key and reference it (encryption_key_name / encryption.default_kms_key_name)."))
+    return out
+
+
+_LABELLED = ("google_storage_bucket", "google_cloud_run_v2_service", "google_secret_manager_secret",
+             "google_pubsub_topic", "google_bigquery_dataset", "google_compute_instance")
+
+
+def rule_labels(resources):
+    return [Finding("LABELS", "WARN", r.addr, "Missing labels (expected app = \"agentops\").",
+                    "Add labels = merge(var.labels, { app = \"agentops\" }).")
+            for r in resources if r.type in _LABELLED and not r.body.get("labels")]
+
+
+def rule_hardcoded_project(resources):
+    out = []
+    for r in resources:
+        p = attr(r.body, "project")
+        if isinstance(p, str) and p and not is_ref(p):
+            out.append(Finding("HARDCODED-PROJECT", "WARN", r.addr, "Project ID is a literal string.", "Use var.project_id."))
+    return out
+
+
+RULES: list[Rule] = [rule_sql_private, rule_sql_peering, rule_open_cidr, rule_public_iam, rule_primitive_roles,
+                     rule_sa_key, rule_bucket, rule_hardcoded_secret, rule_run_ingress, rule_cmek, rule_labels,
+                     rule_hardcoded_project]
+
+
+def review_directory(directory: Path) -> dict:
+    resources, errors = load_resources(directory)
+    findings: list[Finding] = []
+    for rule in RULES:
+        findings.extend(rule(resources))
+    fails = [f for f in findings if f.severity == "FAIL"]
+    warns = [f for f in findings if f.severity == "WARN"]
+    verdict = "FIX" if (fails or errors) else "PASS"
+    return {
+        "verdict": verdict,
+        "resources_checked": len(resources),
+        "parse_errors": errors,
+        "fail_count": len(fails),
+        "warn_count": len(warns),
+        "findings": [f.to_dict() for f in findings],
+    }

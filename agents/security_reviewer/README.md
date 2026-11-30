@@ -1,1 +1,1 @@
-# security_reviewer agent (Phase TBD, scaffold with the adk-agent-scaffold skill)
+# security_reviewer agent (Phase 2). Deterministic tool plus an LLM that reports the result.

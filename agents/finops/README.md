@@ -1,1 +1,1 @@
-# finops agent (Phase TBD, scaffold with the adk-agent-scaffold skill)
+# finops agent (Phase 2). Deterministic tool plus an LLM that reports the result.

@@ -4,7 +4,7 @@ from agents.terraform_generator.agent import terraform_generator_agent
 
 
 def test_orchestrator_order():
-    assert [a.name for a in orchestrator.sub_agents] == ["architect", "terraform_generator"]
+    assert [a.name for a in orchestrator.sub_agents] == ["architect", "build_and_review", "finops"]
 
 
 def test_state_passing_keys():

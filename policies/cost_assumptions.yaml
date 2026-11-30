@@ -1,0 +1,32 @@
+# Indicative monthly USD ranges used by the FinOps agent.
+# THESE ARE ROUGH PLANNING ASSUMPTIONS, NOT LIVE PRICES. Verify with the Google Cloud Pricing
+# Calculator before relying on them, and edit this file as prices change.
+disclaimer: Indicative monthly USD ranges based on assumptions in policies/cost_assumptions.yaml; verify with the Google Cloud Pricing Calculator.
+free_types:
+  - google_compute_network
+  - google_compute_subnetwork
+  - google_service_account
+  - google_project_service
+  - google_project_iam_member
+  - google_compute_global_address
+  - google_service_networking_connection
+  - google_compute_firewall
+  - google_sql_database
+  - google_sql_user
+resources:
+  google_sql_database_instance: {low: 8, high: 70, always_on: true, note: "depends heavily on tier and HA"}
+  google_vpc_access_connector: {low: 10, high: 30, always_on: true, note: "runs minimum instances 24/7"}
+  google_compute_router_nat: {low: 30, high: 50, always_on: true, note: "per-gateway charge plus data processing"}
+  google_compute_forwarding_rule: {low: 15, high: 30, always_on: true, note: "load balancer forwarding rule"}
+  google_container_cluster: {low: 70, high: 250, always_on: true, note: "cluster management plus nodes; varies widely"}
+  google_cloud_run_v2_service: {low: 0, high: 15, always_on: false, note: "scales to zero; cost depends on traffic and min instances"}
+  google_secret_manager_secret: {low: 0, high: 1, always_on: false, note: "per active version and access"}
+  google_kms_crypto_key: {low: 0, high: 2, always_on: false, note: "per key version plus operations"}
+  google_storage_bucket: {low: 0, high: 5, always_on: false, note: "depends on data stored"}
+  google_pubsub_topic: {low: 0, high: 5, always_on: false, note: "depends on message volume"}
+  google_bigquery_dataset: {low: 0, high: 10, always_on: false, note: "depends on storage and queries"}
+  google_compute_instance: {low: 5, high: 100, always_on: true, note: "depends on machine type"}
+sql_tier_ranges:
+  db-f1-micro: [7, 12]
+  db-g1-small: [25, 35]
+  db-custom-1-3840: [45, 70]
