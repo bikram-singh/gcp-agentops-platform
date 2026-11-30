@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # PostToolUse(Write|Edit): format and validate Terraform files after edits.
-f=$(python3 -c 'import json,sys; print(json.load(sys.stdin).get("tool_input",{}).get("file_path",""))')
+PY=$(command -v python || command -v python3) || { echo "python not found" >&2; exit 2; }
+f=$("$PY" -c 'import json,sys; print(json.load(sys.stdin).get("tool_input",{}).get("file_path",""))')
 case "$f" in
   *.tf|*.tfvars)
     command -v terraform >/dev/null || exit 0
