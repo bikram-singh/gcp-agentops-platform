@@ -1,0 +1,204 @@
+"""Full-flow actions for the LOCAL UI: design+plan, approve, deploy, teardown.
+
+Off by default. Turn on with AGENTOPS_UI_ACTIONS=true and run on your own machine
+(uvicorn ui.app:app --host 127.0.0.1). It uses your own gcloud credentials, exactly like the CLI.
+
+Safety:
+ - Approve and teardown need the run id typed in the page (same as the CLI). Agents have no approve/destroy tool.
+ - Requests must come from localhost with a custom header (blocks cross-site and DNS-rebinding tricks).
+ - All deploy-guard rules still apply (sandbox only, allowlist, create-only, cost cap, fingerprint).
+ - One job at a time.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import re
+import threading
+import uuid
+from pathlib import Path
+
+from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel, Field
+
+from agents.common import audit, config
+from agents.deployer.approval import check_approval, load_summary, write_approval
+from agents.deployer.teardown import destroy_run
+
+router = APIRouter()
+_RUN_ID = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")
+_LOCAL_HOSTS = {"localhost", "127.0.0.1", "[::1]"}
+_JOBS: dict[str, dict] = {}
+_LOCK = threading.Lock()
+
+
+def actions_enabled() -> bool:
+    return os.getenv("AGENTOPS_UI_ACTIONS", "false").lower() == "true" \
+        and os.getenv("AGENTOPS_DEPLOY_ENABLED", "true").lower() != "false"
+
+
+def _guard(request: Request) -> None:
+    if not actions_enabled():
+        raise HTTPException(403, "Actions are disabled. Start the UI locally with AGENTOPS_UI_ACTIONS=true.")
+    raw = request.headers.get("host") or ""
+    host = "[::1]" if raw.startswith("[") else raw.rsplit(":", 1)[0]
+    if host not in _LOCAL_HOSTS:
+        raise HTTPException(403, "Actions only work from localhost.")
+    if request.headers.get("x-agentops-action") != "1":
+        raise HTTPException(403, "Missing action header.")
+
+
+def _run_dir(run_id: str) -> Path:
+    if not _RUN_ID.match(run_id):
+        raise HTTPException(400, "invalid run id")
+    d = Path(config.OUTPUT_DIR) / run_id
+    if not d.is_dir():
+        raise HTTPException(404, "unknown run")
+    return d
+
+
+def run_status(d: Path) -> str:
+    if (d / "DESTROYED.json").exists():
+        return "destroyed"
+    if (d / "APPLIED.json").exists():
+        return "applied"
+    summary = load_summary(d)
+    if summary is None:
+        return "designed"
+    if not summary.get("guard_passed"):
+        return "blocked"
+    if (d / "APPROVAL.json").exists():
+        return "approved" if check_approval(d)[0] else "stale"
+    return "planned"
+
+
+def list_runs() -> list[dict]:
+    base = Path(config.OUTPUT_DIR)
+    out = []
+    if base.is_dir():
+        for d in sorted(base.iterdir(), key=lambda p: p.stat().st_mtime, reverse=True):
+            if d.is_dir() and _RUN_ID.match(d.name):
+                s = load_summary(d) or {}
+                out.append({"run_id": d.name, "status": run_status(d), "project": s.get("project"),
+                            "resources": (s.get("resources") or {}).get("total"), "cost": s.get("cost"),
+                            "violations": s.get("violations", [])})
+    return out
+
+
+def _start_job(kind: str, label: str, fn) -> str:
+    if not _LOCK.acquire(blocking=False):
+        raise HTTPException(409, "Another job is still running. Wait for it to finish.")
+    job_id = uuid.uuid4().hex[:12]
+    _JOBS[job_id] = {"kind": kind, "label": label, "state": "running", "steps": [], "error": None}
+
+    def work() -> None:
+        try:
+            fn(_JOBS[job_id])
+            _JOBS[job_id]["state"] = "done"
+        except Exception as exc:  # noqa: BLE001
+            _JOBS[job_id]["state"] = "failed"
+            _JOBS[job_id]["error"] = f"{type(exc).__name__}: {exc}"[:500]
+        finally:
+            _LOCK.release()
+
+    threading.Thread(target=work, daemon=True).start()
+    return job_id
+
+
+async def _stream(agent, text: str, job: dict) -> None:
+    from google.adk.runners import Runner
+    from google.adk.sessions import InMemorySessionService
+    from google.genai import types
+
+    app_name = "gcp-agentops-platform"
+    sessions = InMemorySessionService()
+    sid = uuid.uuid4().hex
+    await sessions.create_session(app_name=app_name, user_id="ui", session_id=sid)
+    runner = Runner(agent=agent, app_name=app_name, session_service=sessions)
+    msg = types.Content(role="user", parts=[types.Part(text=text)])
+    async for event in runner.run_async(user_id="ui", session_id=sid, new_message=msg):
+        if event.content and event.content.parts:
+            t = "".join(p.text or "" for p in event.content.parts).strip()
+            if t:
+                job["steps"].append({"agent": event.author, "text": t})
+
+
+class DesignBody(BaseModel):
+    request: str = Field(min_length=10, max_length=2000)
+
+
+class ConfirmBody(BaseModel):
+    confirm: str = Field(min_length=1, max_length=64)
+
+
+@router.get("/api/mode")
+def mode() -> dict:
+    return {"actions": actions_enabled(), "sandbox": os.getenv("AGENTOPS_SANDBOX_PROJECT", "gcp-agentops-sandbox")}
+
+
+@router.get("/api/runs")
+def runs(request: Request) -> dict:
+    _guard(request)
+    return {"runs": list_runs()}
+
+
+@router.get("/api/jobs/{job_id}")
+def job(job_id: str, request: Request) -> dict:
+    _guard(request)
+    if job_id not in _JOBS:
+        raise HTTPException(404, "unknown job")
+    return _JOBS[job_id]
+
+
+@router.post("/api/actions/design")
+def design(body: DesignBody, request: Request) -> dict:
+    _guard(request)
+    from agents.orchestrator.agent import root_agent
+
+    return {"job_id": _start_job("design", "Design, review, cost and plan",
+                                 lambda j: asyncio.run(_stream(root_agent, body.request, j)))}
+
+
+@router.post("/api/actions/{run_id}/approve")
+def approve(run_id: str, body: ConfirmBody, request: Request) -> dict:
+    _guard(request)
+    d = _run_dir(run_id)
+    if body.confirm.strip() != run_id:
+        raise HTTPException(400, "Type the run id exactly to approve.")
+    ok, msg = write_approval(d)
+    if not ok:
+        raise HTTPException(409, msg)
+    summary = load_summary(d) or {}
+    audit.record("approved", run_id, project=summary.get("project"))
+    return {"status": "approved"}
+
+
+@router.post("/api/actions/{run_id}/deploy")
+def deploy(run_id: str, request: Request) -> dict:
+    _guard(request)
+    d = _run_dir(run_id)
+    if run_status(d) != "approved":
+        raise HTTPException(409, f"Run is '{run_status(d)}', not approved.")
+    from agents.orchestrator.deploy import deploy_agent
+
+    return {"job_id": _start_job("deploy", f"Deploy and verify {run_id}",
+                                 lambda j: asyncio.run(_stream(deploy_agent, f"Deploy run_id {run_id}", j)))}
+
+
+@router.post("/api/actions/{run_id}/teardown")
+def teardown(run_id: str, body: ConfirmBody, request: Request) -> dict:
+    _guard(request)
+    d = _run_dir(run_id)
+    if body.confirm.strip() != run_id:
+        raise HTTPException(400, "Type the run id exactly to destroy.")
+    if run_status(d) != "applied":
+        raise HTTPException(409, f"Run is '{run_status(d)}', nothing to destroy.")
+
+    def work(j: dict) -> None:
+        res = destroy_run(run_id)
+        j["steps"].append({"agent": "teardown", "text": f"{res['status'].upper()}\n{res.get('output') or res.get('reason', '')}"})
+        if res["status"] != "destroyed":
+            raise RuntimeError(res.get("reason", "destroy failed"))
+
+    return {"job_id": _start_job("teardown", f"Destroy {run_id}", work)}
