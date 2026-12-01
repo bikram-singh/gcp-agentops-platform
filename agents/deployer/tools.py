@@ -41,11 +41,10 @@ def run_tf(args: list[str], cwd: Path, timeout: int = 900) -> subprocess.Complet
         env[key] = sandbox
     # Hosted: Terraform's working data lives on local disk and is gone after a restart, so rebuild it first.
     if args and args[0] not in ("init", "fmt", "version") and hosting.needs_init(cwd):
-        init = subprocess.run(["terraform", "init", "-input=false", "-no-color"], cwd=cwd, capture_output=True,
-                              text=True, timeout=timeout, env=env)
+        init = hosting.run_terraform(["init", "-input=false", "-no-color"], cwd, env, timeout)
         if init.returncode != 0:
             return init
-    return subprocess.run(["terraform", *args], cwd=cwd, capture_output=True, text=True, timeout=timeout, env=env)
+    return hosting.run_terraform(args, cwd, env, timeout)
 
 
 def _tail(cp: subprocess.CompletedProcess, n: int = 3000) -> str:

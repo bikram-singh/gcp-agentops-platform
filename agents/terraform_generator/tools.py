@@ -82,7 +82,7 @@ def check_cloud_run_scaling(directory: Path) -> list[str]:
 
 def _tf(args: list[str], cwd: Path) -> subprocess.CompletedProcess:
     env = {**os.environ, **hosting.tf_env(cwd)}
-    return subprocess.run(["terraform", *args], cwd=cwd, capture_output=True, text=True, timeout=300, env=env)
+    return hosting.run_terraform(args, cwd, env, 300)
 
 
 def validate_terraform(run_id: str) -> dict:

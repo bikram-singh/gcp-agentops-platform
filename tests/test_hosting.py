@@ -123,3 +123,26 @@ def test_mode_shows_signed_in_user(hosted, monkeypatch):
     m = c.get("/api/mode", headers={"x-goog-iap-jwt-assertion": "x"}).json()
     assert m["hosted"] is True and m["user"] == "admin@gcpcloudhub.in"
     assert c.get("/api/mode").json()["user"] is None
+
+
+def test_hosted_terraform_runs_in_local_copy_and_syncs_back(monkeypatch, tmp_path):
+    monkeypatch.setenv("AGENTOPS_TF_LOCAL_DIR", str(tmp_path / "tf"))
+    run = tmp_path / "out" / "r1"
+    run.mkdir(parents=True)
+    (run / "main.tf").write_text("a\n")
+    seen = {}
+
+    def fake_run(cmd, **kw):
+        cwd = kw["cwd"]
+        seen["cwd"] = cwd
+        seen["copied"] = (cwd / "main.tf").read_text()
+        (cwd / "tfplan").write_text("plan")
+        (cwd / ".terraform.lock.hcl").write_text("lock")
+        (cwd / "main.tf").write_text("a\nformatted\n")  # like terraform fmt
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    hosting.run_terraform(["plan"], run, {}, 10)
+    assert seen["cwd"] != run and "work" in str(seen["cwd"]) and seen["copied"] == "a\n"
+    assert (run / "tfplan").read_text() == "plan" and (run / ".terraform.lock.hcl").read_text() == "lock"
+    assert (run / "main.tf").read_text() == "a\nformatted\n"

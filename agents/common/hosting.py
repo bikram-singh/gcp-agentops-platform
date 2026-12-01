@@ -15,6 +15,8 @@ from __future__ import annotations
 import contextvars
 import getpass
 import os
+import shutil
+import subprocess
 from pathlib import Path
 
 _ACTOR: contextvars.ContextVar[str | None] = contextvars.ContextVar("agentops_actor", default=None)
@@ -103,3 +105,39 @@ def write_backend(run_dir: Path, run_id: str) -> bool:
     if not path.exists() or path.read_text(encoding="utf-8") != body:
         path.write_text(body, encoding="utf-8", newline="\n")
     return True
+
+
+_SYNC_BACK = ("tfplan", ".terraform.lock.hcl")
+
+
+def _copy(src: Path, dst: Path) -> None:
+    shutil.copyfile(src, dst)  # contents only: a Cloud Storage mount does not allow chmod/utime
+
+
+def run_terraform(args: list[str], run_dir: Path, env: dict[str, str], timeout: int) -> subprocess.CompletedProcess:
+    """Run terraform. Hosted: in a local working copy of run_dir, because the Cloud Storage mount refuses the
+    chmod that Terraform does on its lock file. Inputs (*.tf, tfplan, lock file) are copied in first and the
+    results (tfplan, lock file, reformatted *.tf) are copied back, so run_dir stays the source of truth."""
+    root = tf_local_root()
+    if root is None:
+        return subprocess.run(["terraform", *args], cwd=run_dir, capture_output=True, text=True, timeout=timeout, env=env)
+    work = root / "work" / run_dir.name
+    work.mkdir(parents=True, exist_ok=True)
+    for old in work.glob("*.tf"):
+        if not (run_dir / old.name).exists():
+            old.unlink()
+    for f in run_dir.glob("*.tf"):
+        _copy(f, work / f.name)
+    for name in _SYNC_BACK:
+        if (run_dir / name).exists():
+            _copy(run_dir / name, work / name)
+    try:
+        return subprocess.run(["terraform", *args], cwd=work, capture_output=True, text=True, timeout=timeout, env=env)
+    finally:
+        for f in work.glob("*.tf"):
+            target = run_dir / f.name
+            if not target.exists() or target.read_bytes() != f.read_bytes():
+                _copy(f, target)
+        for name in _SYNC_BACK:
+            if (work / name).exists():
+                _copy(work / name, run_dir / name)
