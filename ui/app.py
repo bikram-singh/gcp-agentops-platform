@@ -136,7 +136,7 @@ PAGE = r"""<!doctype html>
 <div id="out"></div>
 <div id="runsbox" class="card" style="display:none">
 <h2>Runs</h2>
-<p class="note" style="margin:.1rem 0 0">Approve and delete ask you to type the run id. Cost is a monthly worst case, not what a short test costs.</p>
+<p class="note" style="margin:.1rem 0 0">Only you can approve; the agents cannot. Approve and delete ask you to type the run id. Cost is a monthly worst case, not what a short test costs.</p>
 <table><thead><tr><th>Run</th><th>Status</th><th>Resources</th><th>Cost / month</th><th>Actions</th></tr></thead><tbody id="runs"></tbody></table>
 </div>
 </div>
@@ -243,7 +243,7 @@ btn.onclick=async()=>{
   const m=await (await fetch('/api/mode')).json();actions=m.actions;
   const b=document.getElementById('modebanner');
   if(actions){document.getElementById('runsbox').style.display='block';
-    b.className='banner';b.textContent=(m.hosted?'Signed in'+(m.user?' as '+m.user:'')+'. ':'Full mode (local). ')+'Deploys go to project: '+m.sandbox+'. Only you can approve; the agents cannot.';loadRuns();}
+    b.style.display='none';loadRuns();}
   else{b.className='banner';b.textContent='Design-only mode: designs, reviews and costs. To deploy, run this UI on your machine with AGENTOPS_UI_ACTIONS=true.';}
 })();
 </script></div></body></html>"""
