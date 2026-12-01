@@ -119,6 +119,9 @@ PAGE = r"""<!doctype html>
  .box .r button.s{flex:1;min-width:0}
  @media(max-width:760px){.ph{grid-template-columns:1fr 1fr}.ph .box:first-child{grid-column:1/3}}
  .run{color:var(--bad)!important;font-weight:700}
+ .blink{animation:bl 1.3s ease-in-out infinite}
+ @keyframes bl{0%,100%{opacity:1}50%{opacity:.3}}
+ @media(prefers-reduced-motion:reduce){.blink,.box button.s.pulse{animation:none}}
  .okc{color:var(--ok)!important;font-weight:700}
 
  .box button.s{margin:0;padding:.4rem .3rem;border-radius:99px;font-size:.78rem;font-weight:600;background:#fff;color:var(--muted);border:1px solid var(--line);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -294,7 +297,7 @@ function panel(){
   if(r){run.textContent='Run id: ';const m=el('span','mono',r.run_id);run.append(m);}
   if(v==='designing'){
     const n=designState(S.job.steps,false).filter(x=>x==='done').length;
-    box.append(el('h2',null,'Designing'),el('p','note','Architect, then Terraform and Security review (up to 3 tries), then FinOps. This takes a few minutes. '+n+' of 4 agents finished.'),details());return;
+    box.append(el('h2','blink','Designing'),el('p','note blink','Architect, then Terraform and Security review (up to 3 tries), then FinOps. This takes a few minutes. '+n+' of 4 agents finished.'),details());return;
   }
   if(v==='designed'||v==='design_bad'){
     box.append(el('h2',null,v==='design_bad'?'Security review did not pass':'Design ready'));
@@ -309,7 +312,7 @@ function panel(){
     bar.append(btn(v==='designed'?'Start over':'Change request','',newRequest));
     box.append(bar,errLine());return;
   }
-  if(v==='planning'){box.append(el('h2',null,'Creating plan'),el('p','note','Running terraform init and plan, then the deploy guard. Nothing is created.'),run,details());return;}
+  if(v==='planning'){box.append(el('h2','blink','Creating plan'),el('p','note blink','Running terraform init and plan, then the deploy guard. Nothing is created.'),run,details());return;}
   if(v==='planned'){
     box.append(el('h2',null,'Review the plan'),run);
     const t=el('div','tiles');
@@ -334,7 +337,7 @@ function panel(){
     box.append(el('h2',null,'Approved'),run,el('p','note','The plan is locked. Any change to the files makes it stale. Deploy creates the resources in '+r.project+'.'));
     const bar=el('div','bar');bar.append(btn('Deploy to sandbox','primary',()=>startDeploy(r.run_id)));box.append(bar,details(),errLine());return;
   }
-  if(v==='deploying'){box.append(el('h2',null,'Deploying'),el('p','note','Applying the plan, then the Observer checks health and drift.'),run,details());return;}
+  if(v==='deploying'){box.append(el('h2','blink','Deploying'),el('p','note blink','Applying the plan, then the Observer checks health and drift.'),run,details());return;}
   if(v==='applied'){
     box.append(el('h2',null,'Deployed'),run);
     const ob=lastStep('observer');
@@ -348,7 +351,7 @@ function panel(){
     if(S.delAsk){box.append(el('p','note','This permanently deletes every resource of this run in '+r.project+'.'));box.append(confirmRow(r,'Confirm delete','danger',v=>startDelete(r.run_id,v)));}
     box.append(errLine());return;
   }
-  if(v==='deleting'){box.append(el('h2',null,'Deleting resources'),el('p','note run','Delete is running: terraform destroy. This can take a few minutes.'),run,details());return;}
+  if(v==='deleting'){box.append(el('h2','blink run','Deleting resources'),el('p','note run blink','Delete is running: terraform destroy. This can take a few minutes.'),run,details());return;}
   if(v==='destroyed'){
     box.append(el('h2',null,'Resources deleted'),run,el('p','note','Everything this run created has been removed.'));
     const bar=el('div','bar');bar.append(btn('New request','primary',newRequest));box.append(bar);return;

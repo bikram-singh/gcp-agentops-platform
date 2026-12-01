@@ -24,6 +24,8 @@ Rules:
 - On every google_service_networking_connection set deletion_policy = "ABANDON" so destroying the stack does not fail
   while Cloud SQL's producer network is still being cleaned up.
 - Never use provisioner blocks, module blocks, null_resource, local_file or data "external".
+- Data sources: only these read-only lookups are allowed: google_storage_project_service_account, google_project,
+  google_client_config, google_compute_default_service_account, google_iam_policy. No other data blocks.
 - Every variable except project_id must have a default, so the plan can run non-interactively.
 - Add variable "deletion_protection" (bool, default false) and use it for Cloud SQL and any resource with
   deletion protection, so sandbox test deployments can be destroyed.

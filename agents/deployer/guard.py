@@ -35,6 +35,12 @@ DELETION_PROTECTED_TYPES = {
     "google_cloud_run_v2_job", "google_compute_instance",
 }
 PRIMITIVE_ROLES = {"roles/owner", "roles/editor"}
+# Read-only lookups (Terraform `data` blocks). They create nothing, so they are allowed and not counted as resources.
+# Typical use: the email of the Cloud Storage or Pub/Sub service agent, to grant it a role on a topic or key.
+ALLOWED_DATA_TYPES = {
+    "google_storage_project_service_account", "google_project", "google_client_config",
+    "google_compute_default_service_account", "google_iam_policy",
+}
 
 
 def _config_refs(plan: dict, address: str, attribute: str) -> list[str]:
@@ -58,6 +64,12 @@ def evaluate_plan(plan: dict, cost_high: float, max_monthly_usd: float, project:
         if actions == ["no-op"]:
             continue
         addr, rtype = rc.get("address", "?"), rc.get("type", "?")
+        if rc.get("mode") == "data":
+            if rtype not in ALLOWED_DATA_TYPES:
+                violations.append(f"{addr}: data source '{rtype}' is not on the allowed lookups list")
+            elif actions != ["read"]:
+                violations.append(f"{addr}: a data source may only be read, plan says {actions}")
+            continue
         after = change.get("after") or {}
         if rtype not in ALLOWED_TYPES:
             violations.append(f"{addr}: resource type '{rtype}' is not on the deploy allowlist")
@@ -91,7 +103,7 @@ def summarize_plan(plan: dict) -> dict:
     changes = []
     for rc in plan.get("resource_changes", []):
         actions = rc.get("change", {}).get("actions", [])
-        if actions == ["no-op"]:
+        if actions == ["no-op"] or rc.get("mode") == "data":
             continue
         counts[rc.get("type", "?")] = counts.get(rc.get("type", "?"), 0) + 1
         changes.append({"address": rc.get("address"), "type": rc.get("type"), "actions": actions})

@@ -117,3 +117,21 @@ def test_cloud_run_scaling_check(tmp_path):
     assert len(check_cloud_run_scaling(tmp_path)) == 1
     (tmp_path / "bad.tf").write_text(good + other)
     assert check_cloud_run_scaling(tmp_path) == []
+
+
+def test_readonly_lookups_are_allowed_and_not_counted():
+    data_rc = {"address": "data.google_storage_project_service_account.gcs_account", "mode": "data",
+               "type": "google_storage_project_service_account", "change": {"actions": ["read"], "after": {}}}
+    plan = {"resource_changes": [data_rc, rc("b", "google_storage_bucket")]}
+    assert guard.evaluate_plan(plan, 1, 100) == []
+    assert guard.summarize_plan(plan)["total"] == 1
+
+
+def test_other_data_sources_and_writes_to_data_stay_blocked():
+    other = {"address": "data.google_secret_manager_secret_version.s", "mode": "data",
+             "type": "google_secret_manager_secret_version", "change": {"actions": ["read"], "after": {}}}
+    v = guard.evaluate_plan({"resource_changes": [other]}, 1, 100)
+    assert len(v) == 1 and "not on the allowed lookups" in v[0]
+    odd = {"address": "data.google_project.p", "mode": "data", "type": "google_project",
+           "change": {"actions": ["create"], "after": {}}}
+    assert "only be read" in guard.evaluate_plan({"resource_changes": [odd]}, 1, 100)[0]
