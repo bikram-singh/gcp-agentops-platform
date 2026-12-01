@@ -1,11 +1,13 @@
 """Coverage for the wider set of deployable GCP resource types."""
+from pathlib import Path
+
 import yaml
 
 from agents.deployer import guard
 from agents.security_reviewer import rules
 from agents.security_reviewer.rules import review_directory
 
-ASSUMPTIONS = guard.__file__.replace("agents/deployer/guard.py", "policies/cost_assumptions.yaml")
+ASSUMPTIONS = Path(__file__).resolve().parents[1] / "policies" / "cost_assumptions.yaml"
 
 
 def rc(addr, rtype, after=None, actions=("create",)):
