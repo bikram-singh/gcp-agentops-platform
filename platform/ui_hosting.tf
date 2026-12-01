@@ -166,6 +166,11 @@ resource "google_cloud_run_v2_service" "ui" {
     }
   }
 
+  # Cloud Run sets a service-level scaling block itself; ignoring it avoids a false diff on every plan.
+  lifecycle {
+    ignore_changes = [scaling]
+  }
+
   depends_on = [
     google_project_service.apis,
     google_storage_bucket_iam_member.ui_data_admin,
