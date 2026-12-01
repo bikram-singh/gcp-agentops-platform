@@ -97,3 +97,8 @@ def test_public_dns_zone_warns(tmp_path):
 def test_rules_registered():
     names = {r.__name__ for r in rules.RULES}
     assert {"rule_gke", "rule_vm", "rule_external_address", "rule_dns_private"} <= names
+
+
+def test_generator_prompt_prevents_cloud_run_scaling_drift():
+    from agents.terraform_generator.prompts import GENERATOR_INSTRUCTION
+    assert "ignore_changes = [scaling]" in GENERATOR_INSTRUCTION
