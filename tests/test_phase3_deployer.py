@@ -163,16 +163,21 @@ def test_observer_healthy_in_sandbox(run, monkeypatch):
 
 
 def test_audit_warns_on_failure(tmp_path, monkeypatch, capsys):
+    import sys
+    import types
+
     from agents.common import audit as a
     monkeypatch.setattr(a.config, "OUTPUT_DIR", str(tmp_path))
     monkeypatch.setenv("AGENTOPS_AUDIT_TABLE", "p.d.t")
-    import sys, types
-    fake = types.ModuleType("google.cloud.bigquery")
-    def boom(*a, **k):
+
+    def boom(*args, **kwargs):
         raise RuntimeError("no access")
+    fake = types.ModuleType("bigquery")
     fake.Client = boom
+    cloud = types.ModuleType("google.cloud")
+    cloud.bigquery = fake
+    monkeypatch.setitem(sys.modules, "google.cloud", cloud)
     monkeypatch.setitem(sys.modules, "google.cloud.bigquery", fake)
-    monkeypatch.setattr(sys.modules["google.cloud"], "bigquery", fake, raising=False)
     row = a.record("x", "r1")
     assert "bq_error" in row
     assert "[audit warning]" in capsys.readouterr().err
