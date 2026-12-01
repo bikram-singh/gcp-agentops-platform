@@ -52,52 +52,108 @@ PAGE = r"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>GCP AgentOps Platform</title>
 <style>
- body{font-family:system-ui,sans-serif;max-width:980px;margin:2rem auto;padding:0 1rem;color:#1a1a1a}
- textarea{width:100%;height:90px;padding:.6rem;font:inherit;box-sizing:border-box}
- button{padding:.45rem 1rem;font:inherit;cursor:pointer;margin:.2rem .3rem .2rem 0}
- button.primary{background:#1a73e8;color:#fff;border:0;border-radius:6px;padding:.6rem 1.2rem}
- button.danger{background:#fff;color:#b3261e;border:1px solid #b3261e;border-radius:6px}
- button.ok{background:#188038;color:#fff;border:0;border-radius:6px}
+ :root{--bg:#0a0e1a;--card:rgba(255,255,255,.045);--line:rgba(255,255,255,.09);--text:#e8ebf5;--muted:#8d95ab;
+       --a1:#4f8cff;--a2:#8b5cf6;--ok:#22c55e;--warn:#f59e0b;--bad:#ef4444;--mono:ui-monospace,SFMono-Regular,Consolas,Menlo,monospace}
+ *{box-sizing:border-box}
+ html{color-scheme:dark}
+ body{margin:0;min-height:100vh;color:var(--text);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+      background:radial-gradient(900px 500px at 10% -10%,rgba(79,140,255,.22),transparent 60%),
+                 radial-gradient(800px 500px at 100% 0%,rgba(139,92,246,.20),transparent 55%),var(--bg)}
+ .wrap{max-width:1040px;margin:0 auto;padding:2rem 1.2rem 4rem}
+ header{display:flex;align-items:center;gap:.9rem;margin-bottom:.4rem}
+ .logo{width:46px;height:46px;border-radius:13px;background:linear-gradient(135deg,var(--a1),var(--a2));display:grid;place-items:center;
+       box-shadow:0 8px 30px rgba(79,140,255,.35)}
+ .logo svg{width:26px;height:26px}
+ h1{margin:0;font-size:1.7rem;letter-spacing:-.02em}
+ h1 span{background:linear-gradient(90deg,var(--a1),var(--a2));-webkit-background-clip:text;background-clip:text;color:transparent}
+ .sub{color:var(--muted);margin:.2rem 0 1.1rem;max-width:760px}
+ .flow{display:flex;flex-wrap:wrap;gap:.35rem;align-items:center;margin:.2rem 0 1.2rem;font-size:.78rem;color:var(--muted)}
+ .flow b{font-weight:500;padding:.18rem .6rem;border:1px solid var(--line);border-radius:99px;background:var(--card)}
+ .flow i{font-style:normal;opacity:.5}
+ .flow b.human{border-color:rgba(245,158,11,.5);color:#fbbf24}
+ .banner{display:flex;gap:.6rem;align-items:center;padding:.7rem 1rem;border-radius:12px;background:var(--card);border:1px solid var(--line);
+         margin:.4rem 0 1.2rem;font-size:.88rem;color:var(--muted)}
+ .banner:before{content:"";width:9px;height:9px;border-radius:50%;background:var(--ok);box-shadow:0 0 12px var(--ok);flex:none}
+ .card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:1.2rem;backdrop-filter:blur(6px);margin-bottom:1.2rem}
+ .tabs{display:inline-flex;gap:.25rem;padding:.25rem;border-radius:99px;background:var(--card);border:1px solid var(--line);margin-bottom:1.1rem}
+ .tab{background:none;border:0;color:var(--muted);padding:.5rem 1.1rem;border-radius:99px;font:inherit;cursor:pointer;margin:0;transition:.15s}
+ .tab:hover{color:var(--text)}
+ .tab.on{background:linear-gradient(135deg,var(--a1),var(--a2));color:#fff;font-weight:600;box-shadow:0 4px 18px rgba(79,140,255,.35)}
+ textarea,input{width:100%;font:inherit;color:var(--text);background:rgba(0,0,0,.28);border:1px solid var(--line);border-radius:12px;padding:.8rem .9rem;outline:none;transition:.15s}
+ textarea{height:110px;resize:vertical}
+ textarea:focus,input:focus{border-color:var(--a1);box-shadow:0 0 0 3px rgba(79,140,255,.2)}
+ ::placeholder{color:#5d657a}
+ .chips{display:flex;flex-wrap:wrap;gap:.4rem;margin:.7rem 0 .2rem}
+ .chip{font:inherit;font-size:.8rem;color:var(--muted);background:var(--card);border:1px solid var(--line);border-radius:99px;padding:.3rem .75rem;cursor:pointer;margin:0;transition:.15s}
+ .chip:hover{color:var(--text);border-color:var(--a1)}
+ button{font:inherit;cursor:pointer;margin:.2rem .35rem .2rem 0;border-radius:10px;padding:.45rem 1rem;border:1px solid var(--line);background:var(--card);color:var(--text);transition:.15s}
+ button:hover:not(:disabled){filter:brightness(1.15)}
  button:disabled{opacity:.5;cursor:default}
- .step{border:1px solid #d0d0d0;border-radius:8px;margin:.8rem 0;overflow:hidden}
- .step h3{margin:0;padding:.4rem .8rem;background:#f1f3f5;font-size:.9rem;text-transform:uppercase;letter-spacing:.04em}
- .step pre{margin:0;padding:.8rem;white-space:pre-wrap;word-break:break-word;font-size:.9rem}
- .note{color:#555;font-size:.9rem}
- table{width:100%;border-collapse:collapse;margin-top:.5rem}
- th,td{border-bottom:1px solid #e3e3e3;padding:.45rem .5rem;text-align:left;font-size:.9rem;vertical-align:top}
- .badge{display:inline-block;padding:.1rem .55rem;border-radius:99px;font-size:.78rem;background:#e8eaed}
- .planned{background:#e8f0fe}.approved{background:#fef7e0}.applied{background:#e6f4ea}.blocked{background:#fce8e6}.destroyed{background:#f1f3f4;color:#777}
- .banner{padding:.6rem .8rem;border-radius:8px;background:#fef7e0;border:1px solid #f0d98a;margin:.6rem 0;font-size:.9rem}
- h2{margin-top:2rem}
- .tabs{margin:.8rem 0;border-bottom:1px solid #d0d0d0}
- .tab{background:none;border:0;border-bottom:3px solid transparent;padding:.5rem 1rem;margin:0;font:inherit;cursor:pointer}
- .tab.on{border-bottom-color:#1a73e8;font-weight:600}
- .deployed{background:#e6f4ea}
-</style></head><body>
-<h1>GCP AgentOps Platform</h1>
-<p class="note">Describe the infrastructure in plain English. Agents design it, write Terraform, review it for security, estimate cost and plan it.
-You approve, deploy and delete with the buttons below.</p>
+ button.primary{background:linear-gradient(135deg,var(--a1),var(--a2));border:0;color:#fff;font-weight:600;padding:.65rem 1.4rem;box-shadow:0 6px 22px rgba(79,140,255,.35)}
+ button.ok{background:var(--ok);border:0;color:#04210f;font-weight:600}
+ button.danger{background:rgba(239,68,68,.12);color:#fca5a5;border:1px solid rgba(239,68,68,.5)}
+ .bar{display:flex;align-items:center;gap:.8rem;margin-top:.8rem;flex-wrap:wrap}
+ .note{color:var(--muted);font-size:.88rem}
+ .step{border:1px solid var(--line);border-radius:14px;margin:.8rem 0;overflow:hidden;background:rgba(0,0,0,.2)}
+ .step h3{margin:0;padding:.5rem .9rem;font-size:.74rem;text-transform:uppercase;letter-spacing:.09em;color:var(--a1);
+          background:rgba(79,140,255,.08);border-bottom:1px solid var(--line)}
+ .step pre{margin:0;padding:.9rem;white-space:pre-wrap;word-break:break-word;font:.84rem/1.55 var(--mono);color:#cdd3e6;max-height:420px;overflow:auto}
+ h2{margin:0 0 .2rem;font-size:1.05rem}
+ table{width:100%;border-collapse:collapse;margin-top:.6rem}
+ th{color:var(--muted);font-weight:500;font-size:.75rem;text-transform:uppercase;letter-spacing:.07em}
+ th,td{border-bottom:1px solid var(--line);padding:.7rem .5rem;text-align:left;font-size:.9rem;vertical-align:top}
+ tr:last-child td{border-bottom:0}
+ td:first-child{font-family:var(--mono);font-size:.84rem}
+ .badge{display:inline-block;padding:.15rem .7rem;border-radius:99px;font-size:.76rem;font-weight:600;background:rgba(255,255,255,.08);color:var(--muted)}
+ .badge.planned{background:rgba(79,140,255,.16);color:#8fb4ff}
+ .badge.approved{background:rgba(245,158,11,.16);color:#fbbf24}
+ .badge.deployed,.badge.applied{background:rgba(34,197,94,.16);color:#4ade80}
+ .badge.blocked,.badge.stale{background:rgba(239,68,68,.16);color:#fca5a5}
+ .badge.destroyed{background:rgba(255,255,255,.06);color:#6b7388}
+ .badge.designed{background:rgba(139,92,246,.16);color:#c4b5fd}
+ #tdcount{opacity:.85}
+</style></head><body><div class="wrap">
+<header>
+ <div class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 18a4 4 0 0 1-.5-7.97A5.5 5.5 0 0 1 17 8.5a3.75 3.75 0 0 1 .5 7.5"/><path d="M12 12v8M9 17l3 3 3-3"/></svg></div>
+ <h1>GCP <span>AgentOps</span> Platform</h1>
+</header>
+<p class="sub">Describe the infrastructure in plain English. AI agents design it, write Terraform, review it for security, estimate cost and plan it.
+You approve, deploy and delete.</p>
+<div class="flow"><b>Architect</b><i>→</i><b>Terraform</b><i>→</i><b>Security review</b><i>→</i><b>FinOps</b><i>→</i><b>Plan</b><i>→</i><b class="human">You approve</b><i>→</i><b>Deploy</b><i>→</i><b>Observe</b></div>
 <div id="modebanner"></div>
 <div class="tabs"><button id="tab1" class="tab on">Design &amp; deploy</button><button id="tab2" class="tab">Delete resources <span id="tdcount"></span></button></div>
 <div id="pane1">
-<textarea id="req" placeholder="e.g. A private Cloud SQL Postgres instance with a VPC in asia-south1"></textarea><br>
-<button id="go" class="primary">Design &amp; plan</button> <span id="status" class="note"></span>
+<div class="card">
+<textarea id="req" placeholder="e.g. A private Cloud SQL Postgres instance with a VPC in asia-south1"></textarea>
+<div class="chips">
+ <button class="chip" data-t="A private Cloud Storage bucket for uploads and a Pub/Sub topic with a dead-letter topic in asia-south1. Use Google-managed encryption, do not create any KMS keys.">Bucket + Pub/Sub</button>
+ <button class="chip" data-t="A private Cloud Run service in asia-south1 with its own service account, internal ingress only.">Private Cloud Run</button>
+ <button class="chip" data-t="A small e2-micro VM in asia-south1 with no external IP, its own service account, and Shielded VM enabled, in a new custom VPC with a subnet.">Private VM</button>
+ <button class="chip" data-t="A private GKE Autopilot cluster in asia-south1 with private nodes, Workload Identity and its own subnet with secondary ranges for pods and services. Do not create Cloud NAT or a Cloud Router.">GKE Autopilot</button>
+ <button class="chip" data-t="A public Cloud Storage bucket that anyone on the internet can read.">Insecure ask (should be fixed)</button>
+</div>
+<div class="bar"><button id="go" class="primary">Design &amp; plan</button><span id="status" class="note"></span></div>
+</div>
 <div id="out"></div>
-<div id="runsbox" style="display:none">
+<div id="runsbox" class="card" style="display:none">
 <h2>Runs</h2>
-<p class="note">Approve and delete ask you to type the run id. Cost shown is a monthly worst case, not what a short test costs.</p>
+<p class="note" style="margin:.1rem 0 0">Approve and delete ask you to type the run id. Cost is a monthly worst case, not what a short test costs.</p>
 <table><thead><tr><th>Run</th><th>Status</th><th>Resources</th><th>Cost / month</th><th>Actions</th></tr></thead><tbody id="runs"></tbody></table>
 </div>
 </div>
 <div id="pane2" style="display:none">
-<p class="note">Deployed runs. Delete resources removes everything that run created in the sandbox project. Do it the same day for anything with an always-on cost.</p>
-<span id="status2" class="note"></span>
+<div class="card">
+<h2>Deployed runs</h2>
+<p class="note" style="margin:.1rem 0 0">Delete resources removes everything that run created in the sandbox project. Do it the same day for anything with an always-on cost.</p>
+<div class="bar"><span id="status2" class="note"></span></div>
 <table><thead><tr><th>Run</th><th>Resources</th><th>Cost / month</th><th>Actions</th></tr></thead><tbody id="tdruns"></tbody></table>
+</div>
 <div id="out2"></div>
 </div>
 <script>
 const out1=document.getElementById('out'),st1=document.getElementById('status'),out2=document.getElementById('out2'),st2=document.getElementById('status2'),btn=document.getElementById('go');
 let out=out1,st=st1;
+document.querySelectorAll('.chip').forEach(c=>{c.onclick=()=>{const t=document.getElementById('req');t.value=c.dataset.t;t.focus();};});
 const LABEL={planned:'Planned',approved:'Approved',applied:'Deployed',destroyed:'Destroyed',blocked:'Blocked',stale:'Stale (re-plan)',designed:'Designed'};
 function showTab(n){document.getElementById('pane1').style.display=n===1?'block':'none';document.getElementById('pane2').style.display=n===2?'block':'none';document.getElementById('tab1').className='tab'+(n===1?' on':'');document.getElementById('tab2').className='tab'+(n===2?' on':'');}
 document.getElementById('tab1').onclick=()=>showTab(1);document.getElementById('tab2').onclick=()=>showTab(2);
@@ -191,7 +247,7 @@ btn.onclick=async()=>{
     b.className='banner';b.textContent='Full mode (local). Deploys go to project: '+m.sandbox+'. Only you can approve; the agents cannot.';loadRuns();}
   else{b.className='banner';b.textContent='Design-only mode: designs, reviews and costs. To deploy, run this UI on your machine with AGENTOPS_UI_ACTIONS=true.';}
 })();
-</script></body></html>"""
+</script></div></body></html>"""
 
 
 @app.get("/", response_class=HTMLResponse)
