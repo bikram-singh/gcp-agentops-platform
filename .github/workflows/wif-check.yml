@@ -1,4 +1,4 @@
-﻿name: wif-check
+name: WIF-Check
 
 on:
   workflow_dispatch:
