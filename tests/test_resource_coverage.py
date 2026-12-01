@@ -1,0 +1,97 @@
+"""Coverage for the wider set of deployable GCP resource types."""
+import yaml
+
+from agents.deployer import guard
+from agents.security_reviewer import rules
+from agents.security_reviewer.rules import review_directory
+
+ASSUMPTIONS = guard.__file__.replace("agents/deployer/guard.py", "policies/cost_assumptions.yaml")
+
+
+def rc(addr, rtype, after=None, actions=("create",)):
+    return {"address": addr, "type": rtype, "change": {"actions": list(actions), "after": after or {}}}
+
+
+def review(tmp_path, text):
+    (tmp_path / "main.tf").write_text(text)
+    return review_directory(tmp_path)
+
+
+def ids(result, severity=None):
+    return {f["rule"] for f in result["findings"] if severity in (None, f["severity"])}
+
+
+def test_every_allowed_type_has_a_price_or_is_free():
+    data = yaml.safe_load(open(ASSUMPTIONS, encoding="utf-8"))
+    known = set(data["resources"]) | set(data["free_types"])
+    assert sorted(guard.ALLOWED_TYPES - known) == []
+
+
+def test_common_services_are_allowed():
+    for t in ("google_storage_bucket", "google_pubsub_topic", "google_cloud_run_v2_service", "google_container_cluster",
+              "google_artifact_registry_repository", "google_compute_instance", "google_bigquery_dataset"):
+        assert t in guard.ALLOWED_TYPES
+
+
+def test_load_balancer_and_other_unlisted_types_stay_blocked():
+    plan = {"resource_changes": [rc("lb", "google_compute_forwarding_rule"), rc("fn", "google_cloudfunctions2_function")]}
+    v = guard.evaluate_plan(plan, 10, 100)
+    assert len(v) == 2 and all("allowlist" in x for x in v)
+
+
+def test_deletion_protection_blocks_destroyable_sandbox():
+    plan = {"resource_changes": [
+        rc("gke", "google_container_cluster", {"deletion_protection": True}),
+        rc("bq", "google_bigquery_table", {"deletion_protection": True}),
+        rc("run", "google_cloud_run_v2_service", {"deletion_protection": True}),
+        rc("ok", "google_cloud_run_v2_job", {"deletion_protection": False}),
+    ]}
+    v = guard.evaluate_plan(plan, 10, 100)
+    assert len(v) == 3 and all("deletion_protection" in x for x in v)
+
+
+def test_gke_must_be_private(tmp_path):
+    bad = 'resource "google_container_cluster" "c" {\n name = "c"\n enable_autopilot = true\n}\n'
+    assert "GKE-PRIVATE" in ids(review(tmp_path, bad), "FAIL")
+
+
+def test_private_autopilot_gke_passes_gke_rules(tmp_path):
+    good = ('resource "google_container_cluster" "c" {\n name = "c"\n enable_autopilot = true\n'
+            ' private_cluster_config {\n  enable_private_nodes = true\n }\n}\n')
+    res = review(tmp_path, good)
+    assert not ids(res) & {"GKE-PRIVATE", "GKE-WORKLOAD-IDENTITY"}
+
+
+def test_vm_public_ip_and_default_service_account_fail(tmp_path):
+    bad = ('resource "google_compute_instance" "vm" {\n name = "v"\n network_interface {\n  network = "n"\n  access_config {}\n }\n}\n')
+    res = review(tmp_path, bad)
+    assert {"VM-PUBLIC-IP", "VM-DEFAULT-SA"} <= ids(res, "FAIL")
+
+
+def test_vm_with_own_service_account_and_no_external_ip(tmp_path):
+    good = ('resource "google_compute_instance" "vm" {\n name = "v"\n network_interface {\n  network = "n"\n }\n'
+            ' service_account {\n  email = google_service_account.s.email\n  scopes = ["cloud-platform"]\n }\n'
+            ' shielded_instance_config {\n  enable_secure_boot = true\n }\n labels = { app = "agentops" }\n}\n')
+    res = review(tmp_path, good)
+    assert not ids(res) & {"VM-PUBLIC-IP", "VM-DEFAULT-SA", "VM-SHIELDED"}
+
+
+def test_external_address_fails_internal_passes(tmp_path):
+    assert "PUBLIC-IP" in ids(review(tmp_path, 'resource "google_compute_address" "a" {\n name = "a"\n}\n'), "FAIL")
+    assert "PUBLIC-IP" not in ids(review(tmp_path, 'resource "google_compute_address" "a" {\n name = "a"\n address_type = "INTERNAL"\n}\n'))
+
+
+def test_public_iam_on_new_types_is_blocked(tmp_path):
+    bad = ('resource "google_artifact_registry_repository_iam_member" "m" {\n role = "roles/artifactregistry.reader"\n member = "allUsers"\n}\n'
+           'resource "google_pubsub_topic_iam_member" "p" {\n role = "roles/pubsub.publisher"\n member = "allAuthenticatedUsers"\n}\n')
+    assert "PUBLIC-IAM" in ids(review(tmp_path, bad), "FAIL")
+
+
+def test_public_dns_zone_warns(tmp_path):
+    res = review(tmp_path, 'resource "google_dns_managed_zone" "z" {\n name = "z"\n dns_name = "x.example."\n}\n')
+    assert "DNS-PUBLIC" in ids(res, "WARN")
+
+
+def test_rules_registered():
+    names = {r.__name__ for r in rules.RULES}
+    assert {"rule_gke", "rule_vm", "rule_external_address", "rule_dns_private"} <= names

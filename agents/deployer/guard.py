@@ -5,17 +5,34 @@ Pure functions (no I/O) so they are easy to test. The plan comes from `terraform
 from __future__ import annotations
 
 ALLOWED_TYPES = {
-    "google_project_service",
+    # APIs and helpers
+    "google_project_service", "random_password", "random_id",
+    # Networking
     "google_compute_network", "google_compute_subnetwork", "google_compute_global_address",
+    "google_compute_address", "google_compute_router", "google_compute_router_nat",
     "google_service_networking_connection", "google_vpc_access_connector", "google_compute_firewall",
+    "google_dns_managed_zone", "google_dns_record_set",
+    # Compute and containers
+    "google_compute_instance", "google_container_cluster", "google_container_node_pool",
+    "google_cloud_run_v2_service", "google_cloud_run_v2_service_iam_member", "google_cloud_run_v2_job",
+    "google_cloud_scheduler_job",
+    # Data and messaging
     "google_sql_database_instance", "google_sql_database", "google_sql_user",
-    "google_cloud_run_v2_service", "google_cloud_run_v2_service_iam_member",
+    "google_storage_bucket", "google_storage_bucket_iam_member",
+    "google_pubsub_topic", "google_pubsub_subscription",
+    "google_pubsub_topic_iam_member", "google_pubsub_subscription_iam_member",
+    "google_bigquery_dataset", "google_bigquery_table", "google_bigquery_dataset_iam_member",
+    "google_artifact_registry_repository", "google_artifact_registry_repository_iam_member",
+    # Security and identity
     "google_secret_manager_secret", "google_secret_manager_secret_version",
     "google_secret_manager_secret_iam_member",
     "google_kms_key_ring", "google_kms_crypto_key", "google_kms_crypto_key_iam_member",
-    "google_service_account", "google_project_iam_member",
-    "google_storage_bucket", "google_pubsub_topic", "google_pubsub_subscription",
-    "random_password", "random_id",
+    "google_service_account", "google_service_account_iam_member", "google_project_iam_member",
+}
+# Types whose provider default (or a careless setting) blocks `terraform destroy`; the sandbox must stay destroyable.
+DELETION_PROTECTED_TYPES = {
+    "google_container_cluster", "google_bigquery_table", "google_cloud_run_v2_service",
+    "google_cloud_run_v2_job", "google_compute_instance",
 }
 PRIMITIVE_ROLES = {"roles/owner", "roles/editor"}
 
@@ -60,6 +77,8 @@ def evaluate_plan(plan: dict, cost_high: float, max_monthly_usd: float, project:
                     violations.append(f"{addr}: member must be a service account created in this plan")
             elif not str(member).startswith("serviceAccount:"):
                 violations.append(f"{addr}: member must be a service account, got '{member}'")
+        if rtype in DELETION_PROTECTED_TYPES and after.get("deletion_protection") is True:
+            violations.append(f"{addr}: set deletion_protection = false so the sandbox can be destroyed")
         if rtype == "google_sql_database_instance" and after.get("deletion_protection") is not False:
             violations.append(f"{addr}: set deletion_protection = false so the sandbox can be destroyed")
     if cost_high > max_monthly_usd:

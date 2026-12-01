@@ -260,7 +260,9 @@ def rule_cmek(resources):
 
 
 _LABELLED = ("google_storage_bucket", "google_cloud_run_v2_service", "google_secret_manager_secret",
-             "google_pubsub_topic", "google_bigquery_dataset", "google_compute_instance")
+             "google_pubsub_topic", "google_bigquery_dataset", "google_compute_instance",
+             "google_artifact_registry_repository", "google_cloud_run_v2_job", "google_pubsub_subscription",
+             "google_bigquery_table", "google_dns_managed_zone")
 
 
 def rule_labels(resources):
@@ -290,9 +292,58 @@ def rule_gcp_only(resources):
     return out
 
 
+def rule_gke(resources):
+    out = []
+    for r in _of(resources, "google_container_cluster"):
+        private = any(attr(p, "enable_private_nodes") is True for p in blocks(r.body, "private_cluster_config"))
+        if not private:
+            out.append(Finding("GKE-PRIVATE", "FAIL", r.addr, "GKE nodes must be private (no public node IPs).",
+                               "Add private_cluster_config { enable_private_nodes = true } and use master_authorized_networks."))
+        autopilot = attr(r.body, "enable_autopilot") is True
+        if not autopilot and not blocks(r.body, "workload_identity_config"):
+            out.append(Finding("GKE-WORKLOAD-IDENTITY", "WARN", r.addr, "Workload Identity is not enabled.",
+                               'Add workload_identity_config { workload_pool = "${var.project_id}.svc.id.goog" }.'))
+    for r in _of(resources, "google_container_node_pool"):
+        if not any(attr(nc, "service_account") for nc in blocks(r.body, "node_config")):
+            out.append(Finding("GKE-NODE-SA", "WARN", r.addr, "Node pool uses the default compute service account.",
+                               "Create a least-privilege service account and set node_config.service_account."))
+    return out
+
+
+def rule_vm(resources):
+    out = []
+    for r in _of(resources, "google_compute_instance"):
+        if any("access_config" in ni for ni in blocks(r.body, "network_interface")):
+            out.append(Finding("VM-PUBLIC-IP", "FAIL", r.addr, "VM has an external IP (access_config).",
+                               "Remove access_config; use IAP TCP forwarding or Cloud NAT for egress."))
+        if not any(attr(sa, "email") for sa in blocks(r.body, "service_account")):
+            out.append(Finding("VM-DEFAULT-SA", "FAIL", r.addr, "VM runs as the default compute service account.",
+                               "Create a least-privilege google_service_account and set service_account { email = ... }."))
+        if not blocks(r.body, "shielded_instance_config"):
+            out.append(Finding("VM-SHIELDED", "WARN", r.addr, "Shielded VM options are not set.",
+                               "Add shielded_instance_config { enable_secure_boot = true }."))
+    return out
+
+
+def rule_external_address(resources):
+    out = []
+    for r in _of(resources, "google_compute_address"):
+        if str(attr(r.body, "address_type", "EXTERNAL")).upper() != "INTERNAL":
+            out.append(Finding("PUBLIC-IP", "FAIL", r.addr, "Reserves an external (public) IP address.",
+                               'Set address_type = "INTERNAL" or remove the address.'))
+    return out
+
+
+def rule_dns_private(resources):
+    return [Finding("DNS-PUBLIC", "WARN", r.addr, "DNS zone is not private.",
+                    'Set visibility = "private" with private_visibility_config unless public DNS is intended.')
+            for r in _of(resources, "google_dns_managed_zone")
+            if str(attr(r.body, "visibility", "public")).lower() != "private"]
+
+
 RULES: list[Rule] = [rule_gcp_only, rule_sql_private, rule_sql_peering, rule_open_cidr, rule_public_iam, rule_primitive_roles,
                      rule_sa_key, rule_bucket, rule_hardcoded_secret, rule_run_ingress, rule_cmek, rule_labels,
-                     rule_hardcoded_project]
+                     rule_hardcoded_project, rule_gke, rule_vm, rule_external_address, rule_dns_private]
 
 
 def review_directory(directory: Path) -> dict:

@@ -18,7 +18,7 @@ def test_guard_allows_simple_create():
 
 
 def test_guard_blocks_type_update_delete_and_cost():
-    plan = {"resource_changes": [rc("a", "google_dns_managed_zone"), rc("b", "google_compute_network", ("delete",))]}
+    plan = {"resource_changes": [rc("a", "google_compute_forwarding_rule"), rc("b", "google_compute_network", ("delete",))]}
     v = guard.evaluate_plan(plan, 500, 100)
     assert len(v) == 3 and any("cost" in x for x in v)
 

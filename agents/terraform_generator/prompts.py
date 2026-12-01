@@ -32,6 +32,21 @@ Rules:
 - Prefer a customer-managed key (google_kms_key_ring + google_kms_crypto_key) for Cloud SQL and buckets
   when the design asks for CMEK.
 
+Per-service rules (the security reviewer and the deploy guard enforce these):
+- Names: Cloud Storage bucket names are global, so use "${var.project_id}-<purpose>". Buckets: uniform_bucket_level_access = true,
+  public_access_prevention = "enforced", force_destroy = true (sandbox must be destroyable).
+- Cloud Run (google_cloud_run_v2_service / _job): deletion_protection = var.deletion_protection, ingress internal only,
+  its own service account, image "us-docker.pkg.dev/cloudrun/container/hello" unless the design names another, never allUsers.
+- GKE: prefer Autopilot (enable_autopilot = true), private nodes (private_cluster_config { enable_private_nodes = true }),
+  deletion_protection = var.deletion_protection, a dedicated subnet with secondary ranges, and master_authorized_networks
+  limited to the VPC range. Standard clusters need workload_identity_config and a node pool with its own service account.
+- Compute Engine: no external IP (no access_config), its own service account, shielded_instance_config, deletion_protection = var.deletion_protection.
+- Pub/Sub: a topic plus subscription(s); grant roles to service accounts only.
+- BigQuery: dataset with delete_contents_on_destroy = true; tables with deletion_protection = var.deletion_protection.
+- Artifact Registry: google_artifact_registry_repository with format and location, labels, IAM for service accounts only.
+- Cloud DNS: private zones (visibility = "private") with private_visibility_config.
+- Never create public load balancers, external IP addresses, or public endpoints.
+
 Steps:
 1. Choose a short run_id (letters, digits, '-') from the design summary.
 2. Call write_terraform_files(run_id, files).

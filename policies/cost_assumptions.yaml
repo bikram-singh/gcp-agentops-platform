@@ -13,18 +13,41 @@ free_types:
   - google_compute_firewall
   - google_sql_database
   - google_sql_user
+  - google_compute_address
+  - google_compute_router
+  - google_dns_record_set
+  - google_service_account_iam_member
+  - google_storage_bucket_iam_member
+  - google_pubsub_topic_iam_member
+  - google_pubsub_subscription_iam_member
+  - google_bigquery_dataset_iam_member
+  - google_artifact_registry_repository_iam_member
+  - google_cloud_run_v2_service_iam_member
+  - google_secret_manager_secret_version
+  - google_secret_manager_secret_iam_member
+  - google_kms_key_ring
+  - google_kms_crypto_key_iam_member
+  - random_password
+  - random_id
 resources:
   google_sql_database_instance: {low: 8, high: 70, always_on: true, note: "depends heavily on tier and HA"}
   google_vpc_access_connector: {low: 10, high: 30, always_on: true, note: "runs minimum instances 24/7"}
   google_compute_router_nat: {low: 30, high: 50, always_on: true, note: "per-gateway charge plus data processing"}
   google_compute_forwarding_rule: {low: 15, high: 30, always_on: true, note: "load balancer forwarding rule"}
-  google_container_cluster: {low: 70, high: 250, always_on: true, note: "cluster management plus nodes; varies widely"}
+  google_container_cluster: {low: 73, high: 80, always_on: true, note: "cluster management fee (a free-tier credit may apply); nodes are priced separately"}
+  google_container_node_pool: {low: 25, high: 100, always_on: true, note: "node VMs; depends on machine type and node count"}
   google_cloud_run_v2_service: {low: 0, high: 15, always_on: false, note: "scales to zero; cost depends on traffic and min instances"}
   google_secret_manager_secret: {low: 0, high: 1, always_on: false, note: "per active version and access"}
   google_kms_crypto_key: {low: 0, high: 2, always_on: false, note: "per key version plus operations"}
   google_storage_bucket: {low: 0, high: 5, always_on: false, note: "depends on data stored"}
   google_pubsub_topic: {low: 0, high: 5, always_on: false, note: "depends on message volume"}
   google_bigquery_dataset: {low: 0, high: 10, always_on: false, note: "depends on storage and queries"}
+  google_artifact_registry_repository: {low: 0, high: 5, always_on: false, note: "depends on stored image size"}
+  google_cloud_run_v2_job: {low: 0, high: 5, always_on: false, note: "billed only while the job runs"}
+  google_pubsub_subscription: {low: 0, high: 5, always_on: false, note: "depends on message volume and retention"}
+  google_bigquery_table: {low: 0, high: 10, always_on: false, note: "depends on storage and queries"}
+  google_cloud_scheduler_job: {low: 0, high: 1, always_on: false, note: "first jobs are free"}
+  google_dns_managed_zone: {low: 0.2, high: 1, always_on: true, note: "per zone per month plus queries"}
   google_compute_instance: {low: 5, high: 100, always_on: true, note: "depends on machine type"}
 sql_tier_ranges:
   db-f1-micro: [7, 12]
