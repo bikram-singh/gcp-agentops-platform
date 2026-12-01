@@ -47,6 +47,37 @@ def write_terraform_files(run_id: str, files: dict[str, str]) -> dict:
     return {"status": "ok", "directory": str(target), "written": sorted(written)}
 
 
+def check_cloud_run_scaling(directory: Path) -> list[str]:
+    """Every google_cloud_run_v2_service must have lifecycle { ignore_changes = [scaling] }.
+
+    Cloud Run fills in service-level scaling defaults after apply; without this the plan shows
+    permanent false drift. template[0].scaling is NOT the same attribute and does not fix it.
+    """
+    import hcl2  # local import: only needed here
+
+    problems: list[str] = []
+    for tf in sorted(directory.glob("*.tf")):
+        try:
+            data = hcl2.loads(tf.read_text(encoding="utf-8"))
+        except Exception:
+            continue  # syntax errors are reported by terraform validate
+        for block in data.get("resource", []):
+            for rtype, named in block.items():
+                if rtype.strip('"') != "google_cloud_run_v2_service":
+                    continue
+                for name, body in named.items():
+                    ignored: list[str] = []
+                    for lc in body.get("lifecycle", []) or []:
+                        for item in lc.get("ignore_changes", []) or []:
+                            ignored.append(str(item).strip('"').strip())
+                    if "scaling" not in ignored:
+                        problems.append(
+                            f"{tf.name}: google_cloud_run_v2_service.{name.strip(chr(34))} must contain "
+                            "lifecycle { ignore_changes = [scaling] } (exactly `scaling`, not template[0].scaling)"
+                        )
+    return problems
+
+
 def _tf(args: list[str], cwd: Path) -> subprocess.CompletedProcess:
     return subprocess.run(["terraform", *args], cwd=cwd, capture_output=True, text=True, timeout=300)
 
@@ -74,4 +105,9 @@ def validate_terraform(run_id: str) -> dict:
         return {"status": "invalid", "output": (init.stdout + init.stderr)[-4000:]}
     val = _tf(["validate", "-no-color"], target)
     status = "ok" if val.returncode == 0 else "invalid"
-    return {"status": status, "output": (val.stdout + val.stderr)[-4000:]}
+    output = (val.stdout + val.stderr)[-4000:]
+    problems = check_cloud_run_scaling(target)
+    if problems:
+        status = "invalid"
+        output = "Policy check failed:\n" + "\n".join(problems) + "\n" + output
+    return {"status": status, "output": output}

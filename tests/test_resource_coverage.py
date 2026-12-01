@@ -102,3 +102,18 @@ def test_rules_registered():
 def test_generator_prompt_prevents_cloud_run_scaling_drift():
     from agents.terraform_generator.prompts import GENERATOR_INSTRUCTION
     assert "ignore_changes = [scaling]" in GENERATOR_INSTRUCTION
+
+
+def test_cloud_run_scaling_check(tmp_path):
+    from agents.terraform_generator.tools import check_cloud_run_scaling
+
+    bad = 'resource "google_cloud_run_v2_service" "a" {\n  lifecycle {\n    ignore_changes = [\n      template[0].scaling\n    ]\n  }\n}\n'
+    none = 'resource "google_cloud_run_v2_service" "b" {\n  name = "x"\n}\n'
+    good = 'resource "google_cloud_run_v2_service" "c" {\n  lifecycle { ignore_changes = [scaling] }\n}\n'
+    other = 'resource "google_storage_bucket" "d" {\n  name = "x"\n}\n'
+    (tmp_path / "bad.tf").write_text(bad)
+    assert len(check_cloud_run_scaling(tmp_path)) == 1
+    (tmp_path / "bad.tf").write_text(none)
+    assert len(check_cloud_run_scaling(tmp_path)) == 1
+    (tmp_path / "bad.tf").write_text(good + other)
+    assert check_cloud_run_scaling(tmp_path) == []

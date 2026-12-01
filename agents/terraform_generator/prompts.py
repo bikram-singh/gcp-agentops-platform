@@ -37,7 +37,7 @@ Per-service rules (the security reviewer and the deploy guard enforce these):
   public_access_prevention = "enforced", force_destroy = true (sandbox must be destroyable).
 - Cloud Run (google_cloud_run_v2_service / _job): deletion_protection = var.deletion_protection, ingress internal only,
   its own service account, image "us-docker.pkg.dev/cloudrun/container/hello" unless the design names another, never allUsers.
-  On every google_cloud_run_v2_service add lifecycle { ignore_changes = [scaling] }: Cloud Run fills in scaling defaults
+  On every google_cloud_run_v2_service add lifecycle { ignore_changes = [scaling] } (exactly `scaling`, NOT template[0].scaling; validate_terraform rejects anything else): Cloud Run fills in scaling defaults
   after apply, and without this the plan shows permanent false drift (scaling 0 -> null).
 - GKE: prefer Autopilot (enable_autopilot = true), private nodes (private_cluster_config { enable_private_nodes = true }),
   deletion_protection = var.deletion_protection, a dedicated subnet with secondary ranges, and master_authorized_networks
