@@ -112,33 +112,52 @@ PAGE = r"""<!doctype html>
  .badge.destroyed{background:#eceff5;color:#8793ad}
  .badge.designed{background:#ece4fb;color:#6b46c1}
  #tdcount{opacity:.9}
+ .phases,.steps8{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:.35rem}
+ .phases{margin:0 0 .3rem}
+ .phases span{font-size:.68rem;text-transform:uppercase;letter-spacing:.09em;color:var(--muted);text-align:center;border-bottom:2px solid var(--line);padding-bottom:.15rem}
+ .steps8{margin:0 0 1.1rem}
+ .steps8 button.s{margin:0;padding:.4rem .3rem;border-radius:99px;font-size:.78rem;font-weight:600;background:#fff;color:var(--muted);border:1px solid var(--line);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ .steps8 button.s.done{background:var(--okbg);color:var(--ok);border-color:#a8dfb5}
+ .steps8 button.s.active{background:#dce8ff;color:var(--blue);border:1.5px solid var(--blue)}
+ .steps8 button.s.bad{background:var(--badbg);color:var(--bad);border-color:#e8aaa6}
+ .steps8 button.s.human.active{background:var(--warnbg);color:var(--warn);border-color:#f0d08a}
+ .steps8 button.s.pulse{animation:pl 1.3s ease-in-out infinite}
+ @keyframes pl{50%{box-shadow:0 0 0 5px rgba(31,95,207,.18)}}
+ @media(max-width:700px){.phases{display:none}.steps8{grid-template-columns:repeat(4,minmax(0,1fr))}}
+ .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:.6rem;margin:.9rem 0}
+ .tile{background:#f3f6fd;border-radius:10px;padding:.65rem .85rem}
+ .tile .l{font-size:.74rem;color:var(--muted)}
+ .tile .v{font-size:1.1rem;font-weight:700;color:var(--navy);overflow-wrap:anywhere}
+ .tile .v.ok{color:var(--ok)}.tile .v.bad{color:var(--bad)}
+ .mono{font-family:var(--mono)}
+ .rl{border:1px solid var(--line);border-radius:10px;margin:.6rem 0;overflow:hidden}
+ .rl .row{display:flex;justify-content:space-between;gap:1rem;padding:.45rem .8rem;border-top:1px solid var(--line);font-size:.86rem}
+ .rl .row:first-child{border-top:0}
+ .det{margin:.8rem 0}
+ .det summary,#runsbox summary{cursor:pointer;color:var(--navy);font-weight:600}
+ .step.focus{outline:2px solid var(--blue)}
+ .confirm{margin:.5rem 0 0;max-width:30rem}
+ .err{color:var(--bad);font-size:.86rem;min-height:1.1rem;margin:.3rem 0 0}
+ .confirm .err{margin:.3rem 0}
+
 </style></head><body>
 <div class="hero"><div class="in">
  <div class="logo"><img src="/assets/gcp-cloud.png" alt="Google Cloud"></div>
  <div><h1>GCP AgentOps Platform</h1><p>Describe the infrastructure in plain English. AI agents design, review and cost it. You approve, deploy and delete.</p></div>
 </div></div>
 <div class="wrap">
-<div class="flow"><b>Architect</b><i>→</i><b>Terraform</b><i>→</i><b>Security review</b><i>→</i><b>FinOps</b><i>→</i><b>Plan</b><i>→</i><b class="human">You approve</b><i>→</i><b>Deploy</b><i>→</i><b>Observe</b></div>
+<div class="phases" id="phases"><span style="grid-column:1/5">Design</span><span>Plan</span><span>Approve</span><span style="grid-column:7/9">Deploy</span></div>
+<div class="steps8" id="steps8"></div>
 <div id="modebanner"></div>
 <div class="tabs"><button id="tab1" class="tab on">Design &amp; deploy</button><button id="tab2" class="tab">Delete resources <span id="tdcount"></span></button></div>
 <div id="pane1">
-<div class="card">
-<textarea id="req" placeholder="e.g. A private Cloud SQL Postgres instance with a VPC in asia-south1"></textarea>
-<div class="chips">
- <button class="chip" data-t="A private Cloud Storage bucket for uploads and a Pub/Sub topic with a dead-letter topic in asia-south1. Use Google-managed encryption, do not create any KMS keys.">Bucket + Pub/Sub</button>
- <button class="chip" data-t="A private Cloud Run service in asia-south1 with its own service account, internal ingress only.">Private Cloud Run</button>
- <button class="chip" data-t="A small e2-micro VM in asia-south1 with no external IP, its own service account, and Shielded VM enabled, in a new custom VPC with a subnet.">Private VM</button>
- <button class="chip" data-t="A private GKE Autopilot cluster in asia-south1 with private nodes, Workload Identity and its own subnet with secondary ranges for pods and services. Do not create Cloud NAT or a Cloud Router.">GKE Autopilot</button>
- <button class="chip" data-t="A public Cloud Storage bucket that anyone on the internet can read.">Insecure ask (should be fixed)</button>
-</div>
-<div class="bar"><button id="go" class="primary">Design &amp; plan</button><span id="status" class="note"></span></div>
-</div>
+<div class="card" id="work"></div>
 <div id="out"></div>
-<div id="runsbox" class="card" style="display:none">
-<h2>Runs</h2>
-<p class="note" style="margin:.1rem 0 0">Only you can approve; the agents cannot. Approve and delete ask you to type the run id. Cost is a monthly worst case, not what a short test costs.</p>
-<table><thead><tr><th>Run</th><th>Status</th><th>Resources</th><th>Cost / month</th><th>Actions</th></tr></thead><tbody id="runs"></tbody></table>
-</div>
+<details id="runsbox" class="card" style="display:none">
+<summary>Earlier runs</summary>
+<p class="note" style="margin:.5rem 0 0">Open a run to continue from where it stopped. Cost is a monthly worst case, not what a short test costs.</p>
+<table><thead><tr><th>Run</th><th>Status</th><th>Resources</th><th>Cost / month</th><th></th></tr></thead><tbody id="runs"></tbody></table>
+</details>
 </div>
 <div id="pane2" style="display:none">
 <div class="card">
@@ -150,101 +169,294 @@ PAGE = r"""<!doctype html>
 <div id="out2"></div>
 </div>
 <script>
-const out1=document.getElementById('out'),st1=document.getElementById('status'),out2=document.getElementById('out2'),st2=document.getElementById('status2'),btn=document.getElementById('go');
-let out=out1,st=st1;
-document.querySelectorAll('.chip').forEach(c=>{c.onclick=()=>{const t=document.getElementById('req');t.value=c.dataset.t;t.focus();};});
-const LABEL={planned:'Planned',approved:'Approved',applied:'Deployed',destroyed:'Destroyed',blocked:'Blocked',stale:'Stale (re-plan)',designed:'Designed'};
-function showTab(n){document.getElementById('pane1').style.display=n===1?'block':'none';document.getElementById('pane2').style.display=n===2?'block':'none';document.getElementById('tab1').className='tab'+(n===1?' on':'');document.getElementById('tab2').className='tab'+(n===2?' on':'');}
-document.getElementById('tab1').onclick=()=>showTab(1);document.getElementById('tab2').onclick=()=>showTab(2);
 const H={'Content-Type':'application/json','X-AgentOps-Action':'1'};
+const $=id=>document.getElementById(id);
+const NAMES=['Architect','Terraform','Security review','FinOps','Plan','You approve','Deploy','Observe'];
+const AG=['architect','terraform_generator','security_reviewer','finops','deployer_planner',null,'deployer_applier','observer'];
+const LABEL={planned:'Planned',approved:'Approved',applied:'Deployed',destroyed:'Deleted',blocked:'Blocked',stale:'Stale (re-plan)',designed:'Designed'};
+const EXAMPLES=[
+ ['Bucket + Pub/Sub','A private Cloud Storage bucket for uploads and a Pub/Sub topic with a dead-letter topic in asia-south1. Use Google-managed encryption, do not create any KMS keys.'],
+ ['Private Cloud Run','A private Cloud Run service in asia-south1 with its own service account, internal ingress only.'],
+ ['Private VM','A small e2-micro VM in asia-south1 with no external IP, its own service account, and Shielded VM enabled, in a new custom VPC with a subnet.'],
+ ['GKE Autopilot','A private GKE Autopilot cluster in asia-south1 with private nodes, Workload Identity and its own subnet with secondary ranges for pods and services. Do not create Cloud NAT or a Cloud Router.'],
+ ['Insecure ask (should be fixed)','A public Cloud Storage bucket that anyone on the internet can read.']];
 let actions=false;
-function addSteps(steps,reset){
-  if(reset)out.textContent='';
+const S={run:null,runs:[],job:null,steps:[],base:[],text:'',err:'',detOpen:false,focus:null,delAsk:false};
+function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e;}
+function btn(txt,cls,fn){const b=el('button',cls,txt);b.onclick=fn;return b;}
+function cell(t){const td=document.createElement('td');if(t instanceof Node)td.append(t);else td.textContent=t==null?'':t;return td;}
+function costText(run){return run&&run.cost?('USD '+run.cost.low+'-'+run.cost.high+' (cap '+run.cost.cap+')'):'';}
+function showTab(n){$('pane1').style.display=n===1?'block':'none';$('pane2').style.display=n===2?'block':'none';$('tab1').className='tab'+(n===1?' on':'');$('tab2').className='tab'+(n===2?' on':'');}
+$('tab1').onclick=()=>showTab(1);$('tab2').onclick=()=>showTab(2);
+
+function designState(steps,finished){
+  let a='todo',t='todo',sc='todo',f='todo';
   for(const s of steps){
-    const box=document.createElement('div');box.className='step';
-    const h=document.createElement('h3');h.textContent=s.agent;
-    const p=document.createElement('pre');p.textContent=s.text;
-    box.append(h,p);out.append(box);
+    if(s.agent==='architect')a='done';
+    else if(s.agent==='terraform_generator'){t='done';sc='todo';}
+    else if(s.agent==='security_reviewer')sc=/VERDICT:\s*PASS/i.test(s.text)?'done':'bad';
+    else if(s.agent==='finops')f='done';
+  }
+  const arr=[a,t,sc,f];
+  if(!finished){const i=arr.findIndex(x=>x!=='done');if(i>=0&&arr[i]!=='bad')arr[i]='active';}
+  return arr;
+}
+function jobRunning(){return !!(S.job&&S.job.state==='running');}
+function chipStates(){
+  const c=Array(8).fill('todo'),j=S.job,r=S.run,st=r?r.status:null;
+  if(j&&j.kind==='design'&&(jobRunning()||!r||st==='designed')){
+    const d=designState(j.steps,!jobRunning());
+    for(let i=0;i<4;i++)c[i]=d[i];
+    if(!jobRunning()&&d.every(x=>x==='done'))c[4]='active';
+    return c;
+  }
+  let p=0;
+  if(st==='designed'||st==='stale'||st==='blocked')p=4;else if(st==='planned')p=5;else if(st==='approved')p=6;else if(st==='applied')p=8;
+  if(j&&j.kind==='deploy'&&jobRunning()){p=6;if(j.steps.some(x=>x.agent==='deployer_applier'))p=7;}
+  for(let i=0;i<8;i++)c[i]=i<p?'done':(i===p?'active':'todo');
+  if(st==='blocked')c[4]='bad';
+  return c;
+}
+function renderChips(){
+  const c=chipStates(),box=$('steps8');box.textContent='';
+  c.forEach((s,i)=>{
+    const b=el('button','s '+s+(s==='active'&&jobRunning()?' pulse':''),(s==='done'?'✓ ':s==='bad'?'✗ ':'')+NAMES[i]);
+    if(i===5)b.className+=' human';
+    b.onclick=()=>{if(AG[i]){S.focus=AG[i];S.detOpen=true;render();const t=document.querySelector('[data-agent="'+AG[i]+'"]');if(t)t.scrollIntoView({behavior:'smooth',block:'center'});}};
+    box.append(b);
+  });
+}
+function view(){
+  const j=S.job,r=S.run,run=jobRunning();
+  if(j&&j.kind==='design'&&run)return 'designing';
+  if(j&&j.kind==='design'&&j.state==='failed'&&!r)return 'design_failed';
+  if(j&&j.kind==='plan'&&run)return 'planning';
+  if(j&&j.kind==='deploy'&&run)return 'deploying';
+  if(j&&j.kind==='teardown'&&run)return 'deleting';
+  if(!r)return 'form';
+  if(r.status==='designed'&&j&&j.kind==='design'&&designState(j.steps,true)[2]==='bad')return 'design_bad';
+  return r.status;
+}
+function tile(label,value,cls){const t=el('div','tile');t.append(el('div','l',label),el('div','v '+(cls||''),value));return t;}
+function lastStep(agent){for(let i=S.steps.length-1;i>=0;i--)if(S.steps[i].agent===agent)return S.steps[i].text;return '';}
+function details(){
+  const d=document.createElement('details');d.className='det';d.open=S.detOpen;
+  d.ontoggle=()=>{S.detOpen=d.open;};
+  d.append(el('summary',null,'Agent details'));
+  if(!S.steps.length){d.append(el('p','note','Agent output is kept for the run you create in this session. Open a run again after a reload and only its plan summary is shown.'));return d;}
+  for(const s of S.steps){const b=el('div','step');b.dataset.agent=s.agent;b.append(el('h3',null,s.agent),el('pre',null,s.text));if(S.focus===s.agent)b.className+=' focus';d.append(b);}
+  return d;
+}
+function errLine(){return el('p','err',S.err||'');}
+function confirmRow(run,verb,cls,onGo){
+  const wrap=el('div','confirm');
+  const inp=el('input');inp.placeholder='Type '+run.run_id+' to confirm';
+  const e=el('p','err','');
+  const go=btn(verb,cls,()=>{if(inp.value.trim()!==run.run_id){e.textContent='Type the run id exactly: '+run.run_id;return;}onGo(inp.value.trim());});
+  inp.oninput=()=>{e.textContent='';};
+  wrap.append(inp,e,go);return wrap;
+}
+function panel(){
+  const box=$('work');box.textContent='';
+  const v=view(),r=S.run;
+  if(v==='form'||v==='design_failed'){
+    box.append(el('h2',null,'What do you need?'));
+    box.append(el('p','note','Describe the infrastructure in plain English. Nothing is created until you approve.'));
+    const ta=el('textarea');ta.id='req';ta.placeholder='e.g. A private Cloud SQL Postgres instance with a VPC in asia-south1';ta.value=S.text;ta.oninput=()=>{S.text=ta.value;};
+    box.append(ta);
+    const chips=el('div','chips');
+    for(const [l,t] of EXAMPLES){chips.append(btn(l,'chip',()=>{S.text=t;ta.value=t;ta.focus();}));}
+    box.append(chips);
+    const bar=el('div','bar');
+    bar.append(btn(actions?'Design':'Design & plan','primary',startDesign));
+    if(v==='design_failed')bar.append(el('span','note','The design job failed. You can try again.'));
+    box.append(bar,errLine());
+    if(!actions)box.append(el('p','note','Design-only mode: designs, reviews and costs. Deploying is turned off here.'));
+    return;
+  }
+  const run=r?el('p','note'):null;
+  if(r){run.textContent='Run id: ';const m=el('span','mono',r.run_id);run.append(m);}
+  if(v==='designing'){
+    const n=designState(S.job.steps,false).filter(x=>x==='done').length;
+    box.append(el('h2',null,'Designing'),el('p','note','Architect, then Terraform and Security review (up to 3 tries), then FinOps. This takes a few minutes. '+n+' of 4 agents finished.'),details());return;
+  }
+  if(v==='designed'||v==='design_bad'){
+    box.append(el('h2',null,v==='design_bad'?'Security review did not pass':'Design ready'));
+    box.append(el('p','note',v==='design_bad'?'The reviewer still found problems after 3 tries. Nothing was planned. Change the request or design again.':'Four agents designed, generated and checked it. Nothing is created yet.'));
+    box.append(run);
+    const t=el('div','tiles');
+    const fo=lastStep('finops'),m=fo.match(/USD\s*[\d.,]+\s*-\s*[\d.,]+/i);
+    t.append(tile('Security',v==='design_bad'?'Failed':(lastStep('security_reviewer')?'PASS':'Checked at plan'),v==='design_bad'?'bad':'ok'),tile('Estimated cost / month',m?m[0]:'See FinOps details'));
+    box.append(t,details());
+    const bar=el('div','bar');
+    if(v==='designed')bar.append(btn('Create plan','primary',()=>startPlan(r.run_id)));
+    bar.append(btn(v==='designed'?'Start over':'Change request','',newRequest));
+    box.append(bar,errLine());return;
+  }
+  if(v==='planning'){box.append(el('h2',null,'Creating plan'),el('p','note','Running terraform init and plan, then the deploy guard. Nothing is created.'),run,details());return;}
+  if(v==='planned'){
+    box.append(el('h2',null,'Review the plan'),run);
+    const t=el('div','tiles');
+    t.append(tile('Resources',r.resources),tile('Cost / month',costText(r)),tile('Guard','PASS','ok'),tile('Project',r.project));
+    box.append(t);
+    if(r.by_type){const l=el('div','rl');for(const k of Object.keys(r.by_type)){const row=el('div','row');row.append(el('span','mono',k),el('span','note',String(r.by_type[k])));l.append(row);}box.append(l);}
+    box.append(details());
+    box.append(el('p','note','Approving lets the Deployer create '+r.resources+' resources in '+r.project+'. Only you can do this; the agents cannot.'));
+    box.append(confirmRow(r,'Approve','ok',v=>post('/api/actions/'+r.run_id+'/approve',{confirm:v}).then(()=>refreshRun(r.run_id)).catch(e=>{S.err=e.message;render();})));
+    box.append(errLine());return;
+  }
+  if(v==='blocked'){
+    box.append(el('h2',null,'Blocked by the deploy guard'),run,el('p','note','This plan cannot be approved. Nothing was created.'));
+    const l=el('div','rl');for(const x of (r.violations||[])){l.append(el('div','row',x));}box.append(l,details());
+    box.append(el('div','bar'));box.lastChild.append(btn('Fix and redesign','primary',newRequest),btn('Create plan again','',()=>startPlan(r.run_id)));box.append(errLine());return;
+  }
+  if(v==='stale'){
+    box.append(el('h2',null,'The plan is out of date'),run,el('p','note','The Terraform files changed after the plan was made, so the approval no longer counts. Create the plan again.'));
+    const bar=el('div','bar');bar.append(btn('Create plan','primary',()=>startPlan(r.run_id)));box.append(bar,errLine());return;
+  }
+  if(v==='approved'){
+    box.append(el('h2',null,'Approved'),run,el('p','note','The plan is locked. Any change to the files makes it stale. Deploy creates the resources in '+r.project+'.'));
+    const bar=el('div','bar');bar.append(btn('Deploy to sandbox','primary',()=>startDeploy(r.run_id)));box.append(bar,details(),errLine());return;
+  }
+  if(v==='deploying'){box.append(el('h2',null,'Deploying'),el('p','note','Applying the plan, then the Observer checks health and drift.'),run,details());return;}
+  if(v==='applied'){
+    box.append(el('h2',null,'Deployed'),run);
+    const ob=lastStep('observer');
+    const t=el('div','tiles');
+    t.append(tile('Status','Deployed','ok'),tile('Resources',r.resources),tile('Health',/Status:\W*Healthy/i.test(ob)?'Healthy':(ob?'See details':'Not shown')),tile('Drift',/Drift Detected:\W*(None|false)/i.test(ob)?'None':(ob?'See details':'Not shown')));
+    box.append(t,el('p','note','Running in GCP. Delete it when you are done testing.'),details());
+    const bar=el('div','bar');
+    if(!S.delAsk)bar.append(btn('Delete resources','danger',()=>{S.delAsk=true;render();}));
+    bar.append(btn('New request','',newRequest));
+    box.append(bar);
+    if(S.delAsk){box.append(el('p','note','This permanently deletes every resource of this run in '+r.project+'.'));box.append(confirmRow(r,'Confirm delete','danger',v=>startDelete(r.run_id,v)));}
+    box.append(errLine());return;
+  }
+  if(v==='deleting'){box.append(el('h2',null,'Deleting resources'),el('p','note','Running terraform destroy. This can take a few minutes.'),run,details());return;}
+  if(v==='destroyed'){
+    box.append(el('h2',null,'Resources deleted'),run,el('p','note','Everything this run created has been removed.'));
+    const bar=el('div','bar');bar.append(btn('New request','primary',newRequest));box.append(bar);return;
   }
 }
-async function poll(jobId,label){
-  st.textContent=label+' ... running (can take several minutes)';
-  while(true){
-    await new Promise(r=>setTimeout(r,3000));
-    const r=await fetch('/api/jobs/'+jobId,{headers:H});const j=await r.json();
-    if(!r.ok){st.textContent=j.detail||'Job lookup failed';return;}
-    addSteps(j.steps,true);
-    if(j.state==='done'){st.textContent=label+': done.';break;}
-    if(j.state==='failed'){st.textContent=label+' failed: '+j.error;break;}
-  }
-  btn.disabled=false;loadRuns();
-}
-async function act(path,body,label,tab){
-  if(tab===2){out=out2;st=st2;}else{out=out1;st=st1;}
-  const r=await fetch(path,{method:'POST',headers:H,body:JSON.stringify(body||{})});
-  const d=await r.json();
-  if(!r.ok){st.textContent='Error: '+(typeof d.detail==='string'?d.detail:JSON.stringify(d.detail));return;}
-  if(d.job_id){btn.disabled=true;poll(d.job_id,label);}else{loadRuns();}
-}
-function cell(t){const td=document.createElement('td');if(t instanceof Node)td.append(t);else td.textContent=t??'';return td;}
-function button(txt,cls,fn){const b=document.createElement('button');b.textContent=txt;b.className=cls||'';b.onclick=fn;return b;}
-function confirmBox(acts,run,label,cls,path,label2,msg,tab){
-  acts.append(button(label,cls,()=>{
-    acts.textContent='';
-    const m=document.createElement('div');m.className='note';m.textContent=msg;
-    const inp=document.createElement('input');inp.placeholder='type: '+run.run_id;inp.style.width='15rem';
-    const go=button(label==='Delete resources'?'Confirm delete':'Confirm '+label.toLowerCase(),cls,()=>{
-      const target=tab===2?st2:st1;
-      if(inp.value.trim()!==run.run_id){target.textContent='The text does not match the run id ('+run.run_id+').';return;}
-      act(path,{confirm:inp.value.trim()},label2,tab);});
-    const no=button('Cancel','',()=>loadRuns());
-    acts.append(m,inp,go,no);inp.focus();}));
-}
-function costText(run){return run.cost?('USD '+run.cost.low+'-'+run.cost.high+' (cap '+run.cost.cap+')'):'';}
-async function loadRuns(){
-  const r=await fetch('/api/runs',{headers:H});if(!r.ok)return;
-  const d=await r.json();
-  const tb=document.getElementById('runs'),tdb=document.getElementById('tdruns');tb.textContent='';tdb.textContent='';
+function renderRuns(){
+  const tb=$('runs'),tdb=$('tdruns');tb.textContent='';tdb.textContent='';
   let deployed=0;
-  for(const run of d.runs){
+  for(const run of S.runs){
+    const b=el('span','badge '+(run.status==='applied'?'deployed':run.status),LABEL[run.status]||run.status);
     const tr=document.createElement('tr');
-    const b=document.createElement('span');b.className='badge '+(run.status==='applied'?'deployed':run.status);b.textContent=LABEL[run.status]||run.status;
-    const acts=document.createElement('div');
-    if(run.status==='planned'||run.status==='stale')
-      confirmBox(acts,run,'Approve','ok','/api/actions/'+run.run_id+'/approve','Approve','Approving lets the Deployer create '+run.resources+' resources in '+run.project+'.',1);
-    if(run.status==='approved')acts.append(button('Deploy','primary',()=>act('/api/actions/'+run.run_id+'/deploy',{},'Deploy',1)));
+    tr.append(cell(run.run_id),cell(b),cell(run.resources),cell(costText(run)),cell(run.status==='destroyed'?'':btn('Open','',()=>selectRun(run.run_id))));
+    tb.append(tr);
     if(run.status==='applied'){
       deployed++;
-      const n=document.createElement('div');n.className='note';n.textContent='Running in GCP. Delete it from the Delete resources tab.';acts.append(n);
-      const tr2=document.createElement('tr');const acts2=document.createElement('div');
-      confirmBox(acts2,run,'Delete resources','danger','/api/actions/'+run.run_id+'/teardown','Delete resources','This permanently DELETES every resource of this run in '+run.project+'.',2);
-      tr2.append(cell(run.run_id),cell(run.resources),cell(costText(run)),cell(acts2));tdb.append(tr2);
+      const tr2=document.createElement('tr'),acts=el('div');
+      confirmBox2(acts,run);
+      tr2.append(cell(run.run_id),cell(run.resources),cell(costText(run)),cell(acts));tdb.append(tr2);
     }
-    if(run.status==='blocked'&&run.violations.length){const p=document.createElement('div');p.className='note';p.textContent=run.violations.join(' | ');acts.append(p);}
-    tr.append(cell(run.run_id),cell(b),cell(run.resources),cell(costText(run)),cell(acts));tb.append(tr);
   }
   if(!deployed){const tr=document.createElement('tr');tr.append(cell('Nothing is deployed right now, so there is nothing to delete.'),cell(''),cell(''),cell(''));tdb.append(tr);}
-  document.getElementById('tdcount').textContent=deployed?'('+deployed+')':'';
+  $('tdcount').textContent=deployed?'('+deployed+')':'';
 }
-btn.onclick=async()=>{
-  const request=document.getElementById('req').value.trim();
-  if(request.length<10){st.textContent='Please describe the request in a sentence or more.';return;}
-  if(actions){await act('/api/actions/design',{request},'Design & plan');return;}
-  btn.disabled=true;out.textContent='';st.textContent='Running (this takes up to a minute)...';
+function render(){renderChips();panel();renderRuns();}
+
+async function post(path,body){
+  const r=await fetch(path,{method:'POST',headers:H,body:JSON.stringify(body||{})});
+  let d={};try{d=await r.json();}catch(e){}
+  if(!r.ok)throw new Error(typeof d.detail==='string'?d.detail:JSON.stringify(d.detail||'Request failed'));
+  return d;
+}
+async function loadRuns(){
+  const r=await fetch('/api/runs',{headers:H});if(!r.ok)return;
+  S.runs=(await r.json()).runs;
+  if(S.run){const f=S.runs.find(x=>x.run_id===S.run.run_id);if(f)S.run=f;}
+}
+async function refreshRun(id){await loadRuns();S.run=S.runs.find(x=>x.run_id===id)||S.run;S.err='';S.delAsk=false;render();}
+function selectRun(id){S.run=S.runs.find(x=>x.run_id===id)||null;S.job=null;S.steps=[];S.base=[];S.err='';S.delAsk=false;location.hash='run='+id;showTab(1);render();window.scrollTo({top:0,behavior:'smooth'});}
+function newRequest(){S.run=null;S.job=null;S.steps=[];S.base=[];S.err='';S.delAsk=false;history.replaceState(null,'',location.pathname);render();}
+
+async function pollJob(id,kind){
+  while(true){
+    await new Promise(r=>setTimeout(r,3000));
+    let j;
+    try{
+      const r=await fetch('/api/jobs/'+id,{headers:H});j=await r.json();
+      if(!r.ok){S.err=j.detail||'Lost track of the job. The server may have restarted.';S.job={kind,state:'failed',steps:S.job?S.job.steps:[]};break;}
+    }catch(e){S.err='Network error while waiting for the job.';S.job={kind,state:'failed',steps:S.job?S.job.steps:[]};break;}
+    S.job={kind,state:j.state,steps:j.steps,run_id:j.run_id};
+    S.steps=S.base.concat(j.steps);
+    if(j.state==='running'){render();continue;}
+    if(j.state==='failed')S.err=j.error||'The job failed.';
+    break;
+  }
+  await loadRuns();
+  const rid=S.job&&S.job.run_id;
+  if(rid){S.run=S.runs.find(x=>x.run_id===rid)||S.run;if(S.run)location.hash='run='+S.run.run_id;}
+  if(kind==='design'&&S.job&&S.job.state==='done'&&!S.run)S.err='The design finished but no run was found.';
+  render();
+}
+async function startJob(path,body,kind){
+  S.err='';
   try{
-    const r=await fetch('/api/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({request})});
+    const d=await post(path,body);
+    S.job={kind,state:'running',steps:[]};
+    render();pollJob(d.job_id,kind);
+  }catch(e){S.err=e.message;render();}
+}
+function startDesign(){
+  const text=(S.text||'').trim();
+  if(text.length<10){S.err='Describe the request in a sentence or more.';render();return;}
+  if(!actions){designOnly(text);return;}
+  S.run=null;S.steps=[];S.base=[];S.delAsk=false;
+  startJob('/api/actions/design',{request:text},'design');
+}
+function startPlan(id){S.base=S.steps.slice();startJob('/api/actions/'+id+'/plan',{},'plan');}
+function startDeploy(id){S.base=S.steps.slice();startJob('/api/actions/'+id+'/deploy',{},'deploy');}
+function startDelete(id,confirm){S.base=S.steps.slice();S.delAsk=false;startJob('/api/actions/'+id+'/teardown',{confirm},'teardown');}
+async function designOnly(text){
+  const out=$('out');out.textContent='';S.err='Running (this takes up to a minute)...';render();
+  try{
+    const r=await fetch('/api/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({request:text})});
     const d=await r.json();
-    if(!r.ok){st.textContent=d.detail||'Request failed';return;}
-    addSteps(d.steps,true);st.textContent='Done.';
-  }catch(e){st.textContent='Network error';}
-  finally{btn.disabled=false;}
-};
+    if(!r.ok){S.err=d.detail||'Request failed';render();return;}
+    S.err='Done.';render();
+    for(const s of d.steps){const b=el('div','step');b.append(el('h3',null,s.agent),el('pre',null,s.text));out.append(b);}
+  }catch(e){S.err='Network error';render();}
+}
+
+function confirmBox2(acts,run){
+  acts.append(btn('Delete resources','danger',()=>{
+    acts.textContent='';
+    acts.append(el('div','note','This permanently DELETES every resource of this run in '+run.project+'.'));
+    const inp=el('input');inp.placeholder='type: '+run.run_id;inp.style.width='15rem';
+    const go=btn('Confirm delete','danger',()=>{
+      if(inp.value.trim()!==run.run_id){$('status2').textContent='The text does not match the run id ('+run.run_id+').';return;}
+      del2(run.run_id,inp.value.trim());});
+    acts.append(inp,go,btn('Cancel','',()=>renderRuns()));inp.focus();}));
+}
+async function del2(id,confirm){
+  const out=$('out2'),st=$('status2');out.textContent='';
+  try{
+    const d=await post('/api/actions/'+id+'/teardown',{confirm});
+    st.textContent='Delete resources ... running (can take several minutes)';
+    while(true){
+      await new Promise(r=>setTimeout(r,3000));
+      const r=await fetch('/api/jobs/'+d.job_id,{headers:H});const j=await r.json();
+      if(!r.ok){st.textContent=j.detail||'Job lookup failed';return;}
+      out.textContent='';
+      for(const s of j.steps){const b=el('div','step');b.append(el('h3',null,s.agent),el('pre',null,s.text));out.append(b);}
+      if(j.state==='done'){st.textContent='Delete resources: done.';break;}
+      if(j.state==='failed'){st.textContent='Delete resources failed: '+j.error;break;}
+    }
+  }catch(e){st.textContent='Error: '+e.message;}
+  await loadRuns();render();
+}
 (async()=>{
   const m=await (await fetch('/api/mode')).json();actions=m.actions;
-  const b=document.getElementById('modebanner');
-  if(actions){document.getElementById('runsbox').style.display='block';
-    b.style.display='none';loadRuns();}
-  else{b.className='banner';b.textContent='Design-only mode: designs, reviews and costs. To deploy, run this UI on your machine with AGENTOPS_UI_ACTIONS=true.';}
+  if(actions){$('runsbox').style.display='block';await loadRuns();
+    const h=(location.hash.match(/run=([\w-]+)/)||[])[1];
+    if(h&&S.runs.find(x=>x.run_id===h))S.run=S.runs.find(x=>x.run_id===h);}
+  else{$('steps8').style.display='none';$('phases').style.display='none';
+    const b=$('modebanner');b.className='banner';b.textContent='Design-only mode: designs, reviews and costs. To deploy, run this UI on your machine with AGENTOPS_UI_ACTIONS=true.';}
+  render();
 })();
 </script></div></body></html>"""
 

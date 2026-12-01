@@ -99,3 +99,56 @@ def test_page_script_is_valid_javascript(tmp_path):
     f.write_text(js, encoding="utf-8")
     res = subprocess.run(["node", "--check", str(f)], capture_output=True, text=True)
     assert res.returncode == 0, res.stderr
+
+
+def _wait(c, job_id):
+    import time
+
+    for _ in range(100):
+        j = c.get(f"/api/jobs/{job_id}", headers=H).json()
+        if j["state"] != "running":
+            return j
+        time.sleep(0.05)
+    raise AssertionError("job did not finish")
+
+
+def test_plan_is_a_separate_step(local, monkeypatch):
+    c, base = local
+    d = base / "demo"
+    d.mkdir()
+    (d / "main.tf").write_text("# x\n")
+    assert c.get("/api/runs", headers=H).json()["runs"][0]["status"] == "designed"
+    from agents.deployer import tools as dep
+
+    called = []
+    monkeypatch.setattr(dep, "plan_terraform", lambda rid: called.append(rid) or {"status": "planned"})
+    j = _wait(c, c.post("/api/actions/demo/plan", headers=H).json()["job_id"])
+    assert j["state"] == "done" and j["run_id"] == "demo" and called == ["demo"]
+    assert j["steps"][0]["agent"] == "deployer_planner"
+    # a failed plan surfaces as a failed job with the reason
+    monkeypatch.setattr(dep, "plan_terraform", lambda rid: {"status": "error", "step": "init", "output": "boom"})
+    j = _wait(c, c.post("/api/actions/demo/plan", headers=H).json()["job_id"])
+    assert j["state"] == "failed" and "init" in j["error"]
+
+
+def test_plan_refuses_unknown_and_deployed_runs(local):
+    c, base = local
+    assert c.post("/api/actions/nope/plan", headers=H).status_code == 404
+    d = base / "live"
+    d.mkdir()
+    (d / "APPLIED.json").write_text("{}")
+    assert c.post("/api/actions/live/plan", headers=H).status_code == 409
+
+
+def test_runs_list_includes_resource_breakdown(local):
+    c, base = local
+    _planned_run(base)
+    assert "by_type" in c.get("/api/runs", headers=H).json()["runs"][0]
+
+
+def test_design_pipeline_has_no_planner():
+    from agents.orchestrator.design import build_design_agent
+
+    a, b = build_design_agent(), build_design_agent()  # fresh clones every call, so two can coexist
+    assert [s.name for s in a.sub_agents] == ["architect", "build_and_review", "finops"]
+    assert [s.name for s in b.sub_agents] == ["architect", "build_and_review", "finops"]

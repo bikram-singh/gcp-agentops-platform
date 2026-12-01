@@ -98,7 +98,8 @@ def list_runs() -> list[dict]:
             if d.is_dir() and _RUN_ID.match(d.name):
                 s = load_summary(d) or {}
                 out.append({"run_id": d.name, "status": run_status(d), "project": s.get("project"),
-                            "resources": (s.get("resources") or {}).get("total"), "cost": s.get("cost"),
+                            "resources": (s.get("resources") or {}).get("total"), "by_type": (s.get("resources") or {}).get("by_type"),
+                            "cost": s.get("cost"),
                             "violations": s.get("violations", [])})
     return out
 
@@ -175,13 +176,46 @@ def job(job_id: str, request: Request) -> dict:
     return _JOBS[job_id]
 
 
+def _design_work(request_text: str):
+    def work(j: dict) -> None:
+        from agents.orchestrator.design import build_design_agent
+
+        base = Path(config.OUTPUT_DIR)
+        before = {d.name for d in base.iterdir()} if base.is_dir() else set()
+        asyncio.run(_stream(build_design_agent(), request_text, j))
+        if base.is_dir():
+            dirs = [d for d in base.iterdir() if d.is_dir() and _RUN_ID.match(d.name)]
+            new = [d for d in dirs if d.name not in before] or dirs
+            if new:
+                j["run_id"] = max(new, key=lambda p: p.stat().st_mtime).name
+
+    return work
+
+
 @router.post("/api/actions/design")
 def design(body: DesignBody, request: Request) -> dict:
     who = _guard(request)
-    from agents.orchestrator.agent import root_agent
+    return {"job_id": _start_job("design", "Design", _design_work(body.request), who)}
 
-    return {"job_id": _start_job("design", "Design, review, cost and plan",
-                                 lambda j: asyncio.run(_stream(root_agent, body.request, j)), who)}
+
+@router.post("/api/actions/{run_id}/plan")
+def plan(run_id: str, request: Request) -> dict:
+    who = _guard(request)
+    d = _run_dir(run_id)
+    if run_status(d) in ("applied", "destroyed"):
+        raise HTTPException(409, "This run is already deployed or deleted.")
+
+    def work(j: dict) -> None:
+        from agents.deployer.tools import plan_terraform
+
+        res = plan_terraform(run_id)
+        j["run_id"] = run_id
+        j["result"] = {"status": res.get("status")}
+        j["steps"].append({"agent": "deployer_planner", "text": json.dumps(res, indent=2, default=str)})
+        if res.get("status") == "error":
+            raise RuntimeError(res.get("reason") or f"plan failed at step {res.get('step')}")
+
+    return {"job_id": _start_job("plan", f"Plan {run_id}", work, who)}
 
 
 @router.post("/api/actions/{run_id}/approve")
