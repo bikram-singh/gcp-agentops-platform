@@ -30,7 +30,9 @@ def check_deployment(run_id: str) -> dict:
         state = run_tf(["show", "-json"], run_dir)
         if state.returncode != 0:
             return {"healthy": False, "error": "could not read state", "output": (state.stderr or "")[-1500:]}
-        resources = json.loads(state.stdout).get("values", {}).get("root_module", {}).get("resources", [])
+        all_items = json.loads(state.stdout).get("values", {}).get("root_module", {}).get("resources", [])
+        # Data sources (mode "data") are lookups, not created resources: leave them out of counts and checks.
+        resources = [r for r in all_items if r.get("mode", "managed") == "managed"]
         by_type: dict[str, int] = {}
         wrong_project = [
             f"{r.get('address')} is in project '{r.get('values', {}).get('project')}'"

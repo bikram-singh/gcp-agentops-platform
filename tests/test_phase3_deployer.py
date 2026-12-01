@@ -181,3 +181,17 @@ def test_audit_warns_on_failure(tmp_path, monkeypatch, capsys):
     row = a.record("x", "r1")
     assert "bq_error" in row
     assert "[audit warning]" in capsys.readouterr().err
+
+
+def test_observer_ignores_data_sources(run, monkeypatch):
+    d, _ = run
+    (d / "APPLIED.json").write_text("{}")
+    state = {"values": {"root_module": {"resources": [
+        {"address": "a", "mode": "managed", "type": "google_compute_network", "values": {"project": "sandbox-test"}},
+        {"address": "data.google_project.p", "mode": "data", "type": "google_project", "values": {"project_id": "other"}}]}}}
+
+    def fake_tf(args, cwd, timeout=900):
+        return subprocess.CompletedProcess(args, 0, json.dumps(state) if args[0] == "show" else "", "")
+    monkeypatch.setattr(obs, "run_tf", fake_tf)
+    r = obs.check_deployment("r1")
+    assert r["healthy"] is True and r["resources_in_state"] == 1 and "google_project" not in r["by_type"]
