@@ -1,6 +1,6 @@
 # I built a GCP platform where AI agents design infrastructure, and a human still holds the keys
 
-*Draft. Items marked [VERIFY] are not confirmed yet. Screenshots marked [IMG].*
+*Draft. Screenshots marked [IMG] still need to be added.*
 
 Asking an AI to write Terraform is easy. Trusting what it wrote is the hard part. This is a build log of the **GCP AgentOps Platform**:
 you describe infrastructure in plain English, a team of agents designs it, writes Terraform, reviews it for security, prices it, and only after
@@ -45,12 +45,11 @@ with **no public address** and a private IP only. [IMG: gcloud output]
 
 Teardown surfaced a problem you only meet on real GCP. The instance deleted fine, but removing the VPC peering failed with *"Producer services are
 still using this connection."* The expensive resource was already gone, the tool reported the failure plainly, and the remaining resources were free.
-The fix went back into the generator prompt: abandon the service networking connection on destroy. [VERIFY: confirm on the next Cloud SQL run and
-after final teardown completes]
+It took a few hours for Google to release the connection, so I finished the cleanup by hand: delete the peering, then the reserved range, then the VPC. The sandbox ended clean. I also changed the generator prompt so future designs tell Terraform to abandon that connection on destroy. That change is in place but I have not yet confirmed it on a second Cloud SQL run.
 
 ## What else is in the box
 - **Claude Code toolkit, packaged as a plugin:** 5 skills, 4 subagents, 3 hooks (block destructive shell commands, format and validate Terraform on edit,
-  scan on stop) and a GitHub MCP server. I confirmed the plugin loads and a prefixed skill runs. [VERIFY: marketplace install from GitHub]
+  scan on stop) and a GitHub MCP server. It installs from GitHub with two commands (`/plugin marketplace add bikram-singh/gcp-agentops-platform`, then `/plugin install gcp-agentops@gcp-agentops-marketplace`); I tested it from an empty folder.
 - **Keyless CI:** GitHub Actions authenticates to GCP with Workload Identity Federation, limited to one repo and the `main` branch. No service account keys anywhere.
   (verified: the `wif-check` workflow authenticated and ran read-only gcloud commands with no keys)
 - **A design-only web UI on Cloud Run,** private, running as a least-privilege service account. In that environment planning and deploying are switched off.
