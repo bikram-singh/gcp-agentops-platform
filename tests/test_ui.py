@@ -23,3 +23,10 @@ def test_deploy_disabled_flag_blocks_plan_and_apply(monkeypatch):
     assert dep.plan_terraform("x")["status"] == "refused"
     assert dep.apply_plan("x")["status"] == "refused"
     assert "disabled" in dep.plan_terraform("x")["reason"]
+
+
+def test_logo_asset_served():
+    r = client.get("/assets/gcp-cloud.png")
+    assert r.status_code == 200 and r.headers["content-type"] == "image/png"
+    assert r.content[:8] == b"\x89PNG\r\n\x1a\n"
+    assert "/assets/gcp-cloud.png" in client.get("/").text

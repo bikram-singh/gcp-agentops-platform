@@ -4,9 +4,10 @@ Design-only by default on Cloud Run (AGENTOPS_DEPLOY_ENABLED=false). For the ful
 deploy, teardown) run it on your own machine with AGENTOPS_UI_ACTIONS=true:  uvicorn ui.app:app --host 127.0.0.1
 """
 import uuid
+from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, Response
 from google.adk.runners import Runner
 from google.adk.sessions import InMemorySessionService
 from google.genai import types
@@ -51,6 +52,7 @@ async def run(body: RunRequest) -> dict:
 PAGE = r"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>GCP AgentOps Platform</title>
+<link rel="icon" type="image/png" href="/assets/gcp-cloud.png">
 <style>
  :root{--blue:#1f5fcf;--blue2:#2f74e6;--navy:#143a86;--bg:#eef2f9;--card:#fff;--line:#dbe3f1;--text:#1b2a4a;--muted:#6a7896;
        --ok:#1e9e4a;--okbg:#dcf5e1;--warn:#b7791f;--warnbg:#fdf0d3;--bad:#c2332b;--badbg:#fde4e2;--mono:ui-monospace,SFMono-Regular,Consolas,Menlo,monospace}
@@ -58,8 +60,8 @@ PAGE = r"""<!doctype html>
  body{margin:0;min-height:100vh;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
  .hero{background:linear-gradient(135deg,var(--navy),var(--blue) 55%,var(--blue2));color:#fff;padding:1.6rem 1.2rem 1.5rem;box-shadow:0 6px 24px rgba(31,95,207,.25)}
  .hero .in{max-width:1040px;margin:0 auto;display:flex;gap:1rem;align-items:center}
- .logo{width:54px;height:54px;border-radius:14px;background:#fff;display:grid;place-items:center;flex:none;box-shadow:0 4px 14px rgba(0,0,0,.2)}
- .logo svg{width:30px;height:30px}
+ .logo{width:60px;height:60px;border-radius:16px;background:#fff;display:grid;place-items:center;flex:none;box-shadow:0 4px 14px rgba(0,0,0,.2)}
+ .logo img{width:44px;height:44px;display:block}
  .hero h1{margin:0;font-size:1.75rem;letter-spacing:-.02em}
  .hero p{margin:.15rem 0 0;color:rgba(255,255,255,.82)}
  .wrap{max-width:1040px;margin:0 auto;padding:1.3rem 1.2rem 4rem}
@@ -110,7 +112,7 @@ PAGE = r"""<!doctype html>
  #tdcount{opacity:.9}
 </style></head><body>
 <div class="hero"><div class="in">
- <div class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="#1f5fcf" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 18a4 4 0 0 1-.5-7.97A5.5 5.5 0 0 1 17 8.5a3.75 3.75 0 0 1 .5 7.5"/><path d="M12 12v8M9 17l3 3 3-3"/></svg></div>
+ <div class="logo"><img src="/assets/gcp-cloud.png" alt="Google Cloud"></div>
  <div><h1>GCP AgentOps Platform</h1><p>Describe the infrastructure in plain English. AI agents design, review and cost it. You approve, deploy and delete.</p></div>
 </div></div>
 <div class="wrap">
@@ -243,6 +245,15 @@ btn.onclick=async()=>{
   else{b.className='banner';b.textContent='Design-only mode: designs, reviews and costs. To deploy, run this UI on your machine with AGENTOPS_UI_ACTIONS=true.';}
 })();
 </script></div></body></html>"""
+
+
+_ICON = Path(__file__).parent / "assets" / "gcp-cloud.png"
+
+
+@app.get("/assets/gcp-cloud.png")
+def icon() -> Response:
+    data = _ICON.read_bytes() if _ICON.exists() else b""
+    return Response(content=data, media_type="image/png", headers={"Cache-Control": "public, max-age=86400"})
 
 
 @app.get("/", response_class=HTMLResponse)
