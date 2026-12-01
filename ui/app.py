@@ -243,7 +243,7 @@ btn.onclick=async()=>{
   const m=await (await fetch('/api/mode')).json();actions=m.actions;
   const b=document.getElementById('modebanner');
   if(actions){document.getElementById('runsbox').style.display='block';
-    b.className='banner';b.textContent='Full mode (local). Deploys go to project: '+m.sandbox+'. Only you can approve; the agents cannot.';loadRuns();}
+    b.className='banner';b.textContent=(m.hosted?'Signed in'+(m.user?' as '+m.user:'')+'. ':'Full mode (local). ')+'Deploys go to project: '+m.sandbox+'. Only you can approve; the agents cannot.';loadRuns();}
   else{b.className='banner';b.textContent='Design-only mode: designs, reviews and costs. To deploy, run this UI on your machine with AGENTOPS_UI_ACTIONS=true.';}
 })();
 </script></div></body></html>"""

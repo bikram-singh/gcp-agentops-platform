@@ -115,3 +115,11 @@ def test_local_mode_unchanged(monkeypatch, tmp_path):
         monkeypatch.delenv(k, raising=False)
     assert hosting.tf_env(tmp_path) == {} and hosting.needs_init(tmp_path) is False
     assert hosting.write_backend(tmp_path, "r") is False
+
+
+def test_mode_shows_signed_in_user(hosted, monkeypatch):
+    c, _ = hosted
+    monkeypatch.setattr(hosting, "verify_iap_jwt", _fake_verify("admin@gcpcloudhub.in"))
+    m = c.get("/api/mode", headers={"x-goog-iap-jwt-assertion": "x"}).json()
+    assert m["hosted"] is True and m["user"] == "admin@gcpcloudhub.in"
+    assert c.get("/api/mode").json()["user"] is None

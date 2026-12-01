@@ -151,8 +151,14 @@ class ConfirmBody(BaseModel):
 
 
 @router.get("/api/mode")
-def mode() -> dict:
-    return {"actions": actions_enabled(), "sandbox": os.getenv("AGENTOPS_SANDBOX_PROJECT", "gcp-agentops-sandbox")}
+def mode(request: Request) -> dict:
+    audience = hosting.iap_audience()
+    who = None
+    if audience:  # hosted: show who is signed in (display only; actions are verified separately)
+        token = request.headers.get("x-goog-iap-jwt-assertion", "")
+        who = hosting.verify_iap_jwt(token, audience)[0] if token else None
+    return {"actions": actions_enabled(), "sandbox": os.getenv("AGENTOPS_SANDBOX_PROJECT", "gcp-agentops-sandbox"),
+            "hosted": bool(audience), "user": who}
 
 
 @router.get("/api/runs")
