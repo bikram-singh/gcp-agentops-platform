@@ -33,7 +33,7 @@ gcloud projects add-iam-policy-binding gcp-agentops-platform --member="serviceAc
 Cost: scales to zero, one instance max. Idle cost is about zero; each run costs a few Gemini calls.
 
 ## Full flow in the browser (local, runs the real deploys)
-Type a request in plain English, then click Approve, Deploy and Tear down. It uses your own gcloud login and the same
+Type a request in plain English, then click Approve, Deploy and Delete resources. It uses your own gcloud login and the same
 guard as the CLI, so nothing changes about what is allowed. Start it in PowerShell (one line at a time):
 ```powershell
 $env:AGENTOPS_UI_ACTIONS = "true"
@@ -45,7 +45,7 @@ Open http://localhost:8080 . The banner at the top shows "Full mode" and the san
    (or `blocked` with the reason, for example the cost cap).
 2. **Approve**: you type the run id in the pop-up. The approval is bound to a fingerprint of the plan and files, as on the CLI.
 3. **Deploy**: applies the approved plan, then the Observer verifies it. Long creates (GKE, Cloud SQL) take several minutes; the page keeps polling.
-4. **Tear down**: you type the run id again. Do this the same day for anything with an always-on cost.
+4. **Delete resources**: you type the run id again. Do this the same day for anything with an always-on cost.
 
 Safety: actions are off unless `AGENTOPS_UI_ACTIONS=true`, only answer on localhost, need a custom header (no cross-site clicks),
 run one job at a time, and the agents still have no approve or destroy tool. The Cloud Run container keeps

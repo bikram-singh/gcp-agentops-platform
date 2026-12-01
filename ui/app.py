@@ -76,21 +76,21 @@ PAGE = r"""<!doctype html>
 </style></head><body>
 <h1>GCP AgentOps Platform</h1>
 <p class="note">Describe the infrastructure in plain English. Agents design it, write Terraform, review it for security, estimate cost and plan it.
-You approve, deploy and tear down with the buttons below.</p>
+You approve, deploy and delete with the buttons below.</p>
 <div id="modebanner"></div>
-<div class="tabs"><button id="tab1" class="tab on">Design &amp; deploy</button><button id="tab2" class="tab">Tear down <span id="tdcount"></span></button></div>
+<div class="tabs"><button id="tab1" class="tab on">Design &amp; deploy</button><button id="tab2" class="tab">Delete resources <span id="tdcount"></span></button></div>
 <div id="pane1">
 <textarea id="req" placeholder="e.g. A private Cloud SQL Postgres instance with a VPC in asia-south1"></textarea><br>
 <button id="go" class="primary">Design &amp; plan</button> <span id="status" class="note"></span>
 <div id="out"></div>
 <div id="runsbox" style="display:none">
 <h2>Runs</h2>
-<p class="note">Approve and teardown ask you to type the run id. Cost shown is a monthly worst case, not what a short test costs.</p>
+<p class="note">Approve and delete ask you to type the run id. Cost shown is a monthly worst case, not what a short test costs.</p>
 <table><thead><tr><th>Run</th><th>Status</th><th>Resources</th><th>Cost / month</th><th>Actions</th></tr></thead><tbody id="runs"></tbody></table>
 </div>
 </div>
 <div id="pane2" style="display:none">
-<p class="note">Deployed runs. Tear down destroys every resource of that run in the sandbox project; do it the same day for anything with an always-on cost.</p>
+<p class="note">Deployed runs. Delete resources removes everything that run created in the sandbox project. Do it the same day for anything with an always-on cost.</p>
 <span id="status2" class="note"></span>
 <table><thead><tr><th>Run</th><th>Resources</th><th>Cost / month</th><th>Actions</th></tr></thead><tbody id="tdruns"></tbody></table>
 <div id="out2"></div>
@@ -138,7 +138,7 @@ function confirmBox(acts,run,label,cls,path,label2,msg,tab){
     acts.textContent='';
     const m=document.createElement('div');m.className='note';m.textContent=msg;
     const inp=document.createElement('input');inp.placeholder='type: '+run.run_id;inp.style.width='15rem';
-    const go=button('Confirm '+label.toLowerCase(),cls,()=>{
+    const go=button(label==='Delete resources'?'Confirm delete':'Confirm '+label.toLowerCase(),cls,()=>{
       const target=tab===2?st2:st1;
       if(inp.value.trim()!==run.run_id){target.textContent='The text does not match the run id ('+run.run_id+').';return;}
       act(path,{confirm:inp.value.trim()},label2,tab);});
@@ -160,15 +160,15 @@ async function loadRuns(){
     if(run.status==='approved')acts.append(button('Deploy','primary',()=>act('/api/actions/'+run.run_id+'/deploy',{},'Deploy',1)));
     if(run.status==='applied'){
       deployed++;
-      const n=document.createElement('div');n.className='note';n.textContent='Running in GCP. Tear it down from the Tear down tab.';acts.append(n);
+      const n=document.createElement('div');n.className='note';n.textContent='Running in GCP. Delete it from the Delete resources tab.';acts.append(n);
       const tr2=document.createElement('tr');const acts2=document.createElement('div');
-      confirmBox(acts2,run,'Tear down','danger','/api/actions/'+run.run_id+'/teardown','Teardown','This DESTROYS every resource of this run in '+run.project+'.',2);
+      confirmBox(acts2,run,'Delete resources','danger','/api/actions/'+run.run_id+'/teardown','Delete resources','This permanently DELETES every resource of this run in '+run.project+'.',2);
       tr2.append(cell(run.run_id),cell(run.resources),cell(costText(run)),cell(acts2));tdb.append(tr2);
     }
     if(run.status==='blocked'&&run.violations.length){const p=document.createElement('div');p.className='note';p.textContent=run.violations.join(' | ');acts.append(p);}
     tr.append(cell(run.run_id),cell(b),cell(run.resources),cell(costText(run)),cell(acts));tb.append(tr);
   }
-  if(!deployed){const tr=document.createElement('tr');tr.append(cell('Nothing is deployed right now.'),cell(''),cell(''),cell(''));tdb.append(tr);}
+  if(!deployed){const tr=document.createElement('tr');tr.append(cell('Nothing is deployed right now, so there is nothing to delete.'),cell(''),cell(''),cell(''));tdb.append(tr);}
   document.getElementById('tdcount').textContent=deployed?'('+deployed+')':'';
 }
 btn.onclick=async()=>{
