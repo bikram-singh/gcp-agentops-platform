@@ -14,7 +14,7 @@ from google.genai import types
 from pydantic import BaseModel, Field
 
 from agents.orchestrator.agent import root_agent
-from ui.actions import router as actions_router
+from ui.actions import actions_enabled, router as actions_router
 
 APP_NAME = "gcp-agentops-platform"
 app = FastAPI(title="GCP AgentOps Platform")
@@ -32,6 +32,8 @@ def healthz() -> dict:
 
 @app.post("/api/run")
 async def run(body: RunRequest) -> dict:
+    if actions_enabled():
+        raise HTTPException(403, "Use the signed-in actions API.")
     sessions = InMemorySessionService()
     sid = uuid.uuid4().hex
     await sessions.create_session(app_name=APP_NAME, user_id="ui", session_id=sid)

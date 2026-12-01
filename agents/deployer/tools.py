@@ -11,7 +11,7 @@ import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
 
-from agents.common import audit, config
+from agents.common import audit, config, hosting
 from agents.finops.tools import estimate_cost
 from agents.security_reviewer.rules import review_directory
 
@@ -34,11 +34,17 @@ def max_monthly_usd() -> float:
 
 
 def run_tf(args: list[str], cwd: Path, timeout: int = 900) -> subprocess.CompletedProcess:
-    env = {**os.environ, "TF_IN_AUTOMATION": "1", "TF_INPUT": "0"}
+    env = {**os.environ, "TF_IN_AUTOMATION": "1", "TF_INPUT": "0", **hosting.tf_env(cwd)}
     # Never let the platform project (from .env / gcloud) leak in as the provider's default project.
     sandbox = sandbox_project()
     for key in ("GOOGLE_PROJECT", "GOOGLE_CLOUD_PROJECT", "GCLOUD_PROJECT", "CLOUDSDK_CORE_PROJECT"):
         env[key] = sandbox
+    # Hosted: Terraform's working data lives on local disk and is gone after a restart, so rebuild it first.
+    if args and args[0] not in ("init", "fmt", "version") and hosting.needs_init(cwd):
+        init = subprocess.run(["terraform", "init", "-input=false", "-no-color"], cwd=cwd, capture_output=True,
+                              text=True, timeout=timeout, env=env)
+        if init.returncode != 0:
+            return init
     return subprocess.run(["terraform", *args], cwd=cwd, capture_output=True, text=True, timeout=timeout, env=env)
 
 
@@ -89,6 +95,7 @@ def plan_terraform(run_id: str) -> dict:
     if "error" in cost:
         return {"status": "error", "reason": cost["error"]}
 
+    hosting.write_backend(run_dir, run_id)
     try:
         init = run_tf(["init", "-input=false", "-no-color"], run_dir)
         if init.returncode != 0:

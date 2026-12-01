@@ -1,11 +1,14 @@
 """Full-flow actions for the LOCAL UI: design+plan, approve, deploy, teardown.
 
-Off by default. Turn on with AGENTOPS_UI_ACTIONS=true and run on your own machine
-(uvicorn ui.app:app --host 127.0.0.1). It uses your own gcloud credentials, exactly like the CLI.
+Off by default. Turn on with AGENTOPS_UI_ACTIONS=true. Two ways to run it:
+ - Local: uvicorn ui.app:app --host 127.0.0.1. It uses your own gcloud credentials, exactly like the CLI.
+ - Hosted (Cloud Run behind IAP): set AGENTOPS_ALLOWED_HOSTS, AGENTOPS_IAP_AUDIENCE and AGENTOPS_ALLOWED_USERS
+   (see agents/common/hosting.py). Every action must then carry a valid signed IAP header from an allowed user.
 
 Safety:
- - Approve and teardown need the run id typed in the page (same as the CLI). Agents have no approve/destroy tool.
- - Requests must come from localhost with a custom header (blocks cross-site and DNS-rebinding tricks).
+ - Approve and delete need the run id typed in the page (same as the CLI). Agents have no approve/destroy tool.
+ - Requests must come from an allowed host (localhost, or your domain) with a custom header (blocks cross-site and
+   DNS-rebinding tricks). Hosted mode also verifies the signed IAP identity and records who acted.
  - All deploy-guard rules still apply (sandbox only, allowlist, create-only, cost cap, fingerprint).
  - One job at a time.
 """
@@ -22,7 +25,7 @@ from pathlib import Path
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from agents.common import audit, config
+from agents.common import audit, config, hosting
 from agents.deployer.approval import check_approval, load_summary, write_approval
 from agents.deployer.teardown import destroy_run
 
@@ -38,15 +41,29 @@ def actions_enabled() -> bool:
         and os.getenv("AGENTOPS_DEPLOY_ENABLED", "true").lower() != "false"
 
 
-def _guard(request: Request) -> None:
+def _guard(request: Request) -> str:
+    """Check the request is allowed to act. Returns who is acting (IAP email, or the local user)."""
     if not actions_enabled():
-        raise HTTPException(403, "Actions are disabled. Start the UI locally with AGENTOPS_UI_ACTIONS=true.")
-    raw = request.headers.get("host") or ""
+        raise HTTPException(403, "Actions are disabled. Set AGENTOPS_UI_ACTIONS=true.")
+    raw = (request.headers.get("host") or "").strip().lower()
     host = "[::1]" if raw.startswith("[") else raw.rsplit(":", 1)[0]
-    if host not in _LOCAL_HOSTS:
-        raise HTTPException(403, "Actions only work from localhost.")
+    if host not in hosting.allowed_hosts():
+        raise HTTPException(403, "This host is not allowed to run actions.")
     if request.headers.get("x-agentops-action") != "1":
         raise HTTPException(403, "Missing action header.")
+    audience = hosting.iap_audience()
+    if not audience:
+        return hosting.actor()
+    token = request.headers.get("x-goog-iap-jwt-assertion", "")
+    if not token:
+        raise HTTPException(403, "Sign-in required (no IAP identity on the request).")
+    email, err = hosting.verify_iap_jwt(token, audience)
+    if not email:
+        raise HTTPException(403, f"Sign-in could not be verified: {err}")
+    allowed = hosting.allowed_users()
+    if allowed and email not in allowed:
+        raise HTTPException(403, f"{email} is not allowed to run actions.")
+    return email
 
 
 def _run_dir(run_id: str) -> Path:
@@ -86,13 +103,14 @@ def list_runs() -> list[dict]:
     return out
 
 
-def _start_job(kind: str, label: str, fn) -> str:
+def _start_job(kind: str, label: str, fn, who: str | None = None) -> str:
     if not _LOCK.acquire(blocking=False):
         raise HTTPException(409, "Another job is still running. Wait for it to finish.")
     job_id = uuid.uuid4().hex[:12]
-    _JOBS[job_id] = {"kind": kind, "label": label, "state": "running", "steps": [], "error": None}
+    _JOBS[job_id] = {"kind": kind, "label": label, "state": "running", "steps": [], "error": None, "by": who}
 
     def work() -> None:
+        hosting.set_actor(who)
         try:
             fn(_JOBS[job_id])
             _JOBS[job_id]["state"] = "done"
@@ -153,42 +171,50 @@ def job(job_id: str, request: Request) -> dict:
 
 @router.post("/api/actions/design")
 def design(body: DesignBody, request: Request) -> dict:
-    _guard(request)
+    who = _guard(request)
     from agents.orchestrator.agent import root_agent
 
     return {"job_id": _start_job("design", "Design, review, cost and plan",
-                                 lambda j: asyncio.run(_stream(root_agent, body.request, j)))}
+                                 lambda j: asyncio.run(_stream(root_agent, body.request, j)), who)}
 
 
 @router.post("/api/actions/{run_id}/approve")
 def approve(run_id: str, body: ConfirmBody, request: Request) -> dict:
-    _guard(request)
+    who = _guard(request)
     d = _run_dir(run_id)
     if body.confirm.strip() != run_id:
         raise HTTPException(400, "Type the run id exactly to approve.")
-    ok, msg = write_approval(d)
+    hosting.set_actor(who)
+    try:
+        ok, msg = write_approval(d)
+    finally:
+        hosting.set_actor(None)
     if not ok:
         raise HTTPException(409, msg)
     summary = load_summary(d) or {}
-    audit.record("approved", run_id, project=summary.get("project"))
+    hosting.set_actor(who)
+    try:
+        audit.record("approved", run_id, project=summary.get("project"))
+    finally:
+        hosting.set_actor(None)
     return {"status": "approved"}
 
 
 @router.post("/api/actions/{run_id}/deploy")
 def deploy(run_id: str, request: Request) -> dict:
-    _guard(request)
+    who = _guard(request)
     d = _run_dir(run_id)
     if run_status(d) != "approved":
         raise HTTPException(409, f"Run is '{run_status(d)}', not approved.")
     from agents.orchestrator.deploy import deploy_agent
 
     return {"job_id": _start_job("deploy", f"Deploy and verify {run_id}",
-                                 lambda j: asyncio.run(_stream(deploy_agent, f"Deploy run_id {run_id}", j)))}
+                                 lambda j: asyncio.run(_stream(deploy_agent, f"Deploy run_id {run_id}", j)), who)}
 
 
 @router.post("/api/actions/{run_id}/teardown")
 def teardown(run_id: str, body: ConfirmBody, request: Request) -> dict:
-    _guard(request)
+    who = _guard(request)
     d = _run_dir(run_id)
     if body.confirm.strip() != run_id:
         raise HTTPException(400, "Type the run id exactly to destroy.")
@@ -201,4 +227,4 @@ def teardown(run_id: str, body: ConfirmBody, request: Request) -> dict:
         if res["status"] != "destroyed":
             raise RuntimeError(res.get("reason", "destroy failed"))
 
-    return {"job_id": _start_job("teardown", f"Destroy {run_id}", work)}
+    return {"job_id": _start_job("teardown", f"Destroy {run_id}", work, who)}

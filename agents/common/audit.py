@@ -1,14 +1,13 @@
 """Append-only audit trail. Always writes a local JSONL line; also inserts into BigQuery when
 AGENTOPS_AUDIT_TABLE=project.dataset.table is set (BigQuery path needs google-cloud-bigquery).
 Never raises: auditing must not break a run."""
-import getpass
 import json
 import os
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-from agents.common import config
+from agents.common import config, hosting
 
 
 def record(event: str, run_id: str, **details) -> dict:
@@ -16,7 +15,7 @@ def record(event: str, run_id: str, **details) -> dict:
         "ts": datetime.now(timezone.utc).isoformat(),
         "event": event,
         "run_id": run_id,
-        "actor": getpass.getuser(),
+        "actor": hosting.actor(),
         "details": json.dumps(details, default=str),
     }
     try:

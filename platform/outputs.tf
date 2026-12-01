@@ -19,3 +19,16 @@ output "audit_table" {
 output "artifact_registry" {
   value = "${var.region}-docker.pkg.dev/${var.project_id}/${google_artifact_registry_repository.images.repository_id}"
 }
+
+output "ui_lb_ip" {
+  description = "Create an A record for the UI host name pointing at this address."
+  value       = google_compute_global_address.ui.address
+}
+
+output "ui_url" {
+  value = "https://${var.ui_domain}"
+}
+
+output "ui_iap_audience" {
+  value = local.ui_audience
+}

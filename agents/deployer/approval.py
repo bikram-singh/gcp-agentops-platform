@@ -6,11 +6,12 @@ Deployer refuses to apply.
 """
 from __future__ import annotations
 
-import getpass
 import hashlib
 import json
 from datetime import datetime, timezone
 from pathlib import Path
+
+from agents.common import hosting
 
 
 def plan_fingerprint(run_dir: Path) -> str:
@@ -40,7 +41,7 @@ def write_approval(run_dir: Path) -> tuple[bool, str]:
         "run_id": summary["run_id"],
         "project": summary["project"],
         "fingerprint": summary["fingerprint"],
-        "approved_by": getpass.getuser(),
+        "approved_by": hosting.actor(),
         "approved_at": datetime.now(timezone.utc).isoformat(),
     }
     (run_dir / "APPROVAL.json").write_text(json.dumps(approval, indent=2), encoding="utf-8")

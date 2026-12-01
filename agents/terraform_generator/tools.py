@@ -4,11 +4,13 @@ Safety: files are only written under OUTPUT_DIR/<run_id>/, only .tf/.tfvars/.md 
 no path separators or '..'. Terraform is only ever run with fmt/init -backend=false/validate.
 Never apply or destroy here - that belongs to the Deployer flow.
 """
+import os
 import re
 import shutil
 import subprocess
 from pathlib import Path
 
+from agents.common import hosting
 from agents.common.config import OUTPUT_DIR
 
 _ALLOWED_SUFFIXES = (".tf", ".tfvars", ".md")
@@ -79,7 +81,8 @@ def check_cloud_run_scaling(directory: Path) -> list[str]:
 
 
 def _tf(args: list[str], cwd: Path) -> subprocess.CompletedProcess:
-    return subprocess.run(["terraform", *args], cwd=cwd, capture_output=True, text=True, timeout=300)
+    env = {**os.environ, **hosting.tf_env(cwd)}
+    return subprocess.run(["terraform", *args], cwd=cwd, capture_output=True, text=True, timeout=300, env=env)
 
 
 def validate_terraform(run_id: str) -> dict:
