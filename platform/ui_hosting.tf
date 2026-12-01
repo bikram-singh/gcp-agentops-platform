@@ -73,6 +73,7 @@ resource "google_storage_bucket_iam_member" "ui_data_admin" {
 
 # ---- the service ----
 resource "google_cloud_run_v2_service" "ui" {
+  provider            = google-beta
   name                = local.ui_service
   location            = var.region
   ingress             = "INGRESS_TRAFFIC_ALL" # IAP is enforced by Cloud Run itself on every path
