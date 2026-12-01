@@ -112,18 +112,22 @@ PAGE = r"""<!doctype html>
  .badge.destroyed{background:#eceff5;color:#8793ad}
  .badge.designed{background:#ece4fb;color:#6b46c1}
  #tdcount{opacity:.9}
- .phases,.steps8{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:.35rem}
- .phases{margin:0 0 .3rem}
- .phases span{font-size:.68rem;text-transform:uppercase;letter-spacing:.09em;color:var(--muted);text-align:center;border-bottom:2px solid var(--line);padding-bottom:.15rem}
- .steps8{margin:0 0 1.1rem}
- .steps8 button.s{margin:0;padding:.4rem .3rem;border-radius:99px;font-size:.78rem;font-weight:600;background:#fff;color:var(--muted);border:1px solid var(--line);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
- .steps8 button.s.done{background:var(--okbg);color:var(--ok);border-color:#a8dfb5}
- .steps8 button.s.active{background:#dce8ff;color:var(--blue);border:1.5px solid var(--blue)}
- .steps8 button.s.bad{background:var(--badbg);color:var(--bad);border-color:#e8aaa6}
- .steps8 button.s.human.active{background:var(--warnbg);color:var(--warn);border-color:#f0d08a}
- .steps8 button.s.pulse{animation:pl 1.3s ease-in-out infinite}
+ .ph{display:grid;grid-template-columns:4fr 1fr 1fr 2fr;gap:.5rem;margin:0 0 1.1rem}
+ .box{border:1.5px solid var(--c);border-radius:12px;padding:.4rem .5rem .55rem;background:#fff}
+ .box .t{font-size:.7rem;text-transform:uppercase;letter-spacing:.1em;text-align:center;color:var(--c);font-weight:700;border-bottom:2px solid var(--c);padding-bottom:.2rem;margin-bottom:.45rem}
+ .box .r{display:flex;gap:.3rem}
+ .box .r button.s{flex:1;min-width:0}
+ @media(max-width:760px){.ph{grid-template-columns:1fr 1fr}.ph .box:first-child{grid-column:1/3}}
+ .run{color:var(--bad)!important;font-weight:700}
+ .okc{color:var(--ok)!important;font-weight:700}
+
+ .box button.s{margin:0;padding:.4rem .3rem;border-radius:99px;font-size:.78rem;font-weight:600;background:#fff;color:var(--muted);border:1px solid var(--line);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ .box button.s.done{background:var(--okbg);color:var(--ok);border-color:#a8dfb5}
+ .box button.s.active{background:#dce8ff;color:var(--blue);border:1.5px solid var(--blue)}
+ .box button.s.bad{background:var(--badbg);color:var(--bad);border-color:#e8aaa6}
+ .box button.s.human.active{background:var(--warnbg);color:var(--warn);border-color:#f0d08a}
+ .box button.s.pulse{animation:pl 1.3s ease-in-out infinite}
  @keyframes pl{50%{box-shadow:0 0 0 5px rgba(31,95,207,.18)}}
- @media(max-width:700px){.phases{display:none}.steps8{grid-template-columns:repeat(4,minmax(0,1fr))}}
  .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:.6rem;margin:.9rem 0}
  .tile{background:#f3f6fd;border-radius:10px;padding:.65rem .85rem}
  .tile .l{font-size:.74rem;color:var(--muted)}
@@ -146,10 +150,14 @@ PAGE = r"""<!doctype html>
  <div><h1>GCP AgentOps Platform</h1><p>Describe the infrastructure in plain English. AI agents design, review and cost it. You approve, deploy and delete.</p></div>
 </div></div>
 <div class="wrap">
-<div class="phases" id="phases"><span style="grid-column:1/5">Design</span><span>Plan</span><span>Approve</span><span style="grid-column:7/9">Deploy</span></div>
-<div class="steps8" id="steps8"></div>
+<div class="ph" id="phasebar">
+ <div class="box" style="--c:#1f5fcf"><div class="t">Design</div><div class="r" id="ch_design"></div></div>
+ <div class="box" style="--c:#6b46c1"><div class="t">Plan</div><div class="r" id="ch_plan"></div></div>
+ <div class="box" style="--c:#b7791f"><div class="t">Approve</div><div class="r" id="ch_approve"></div></div>
+ <div class="box" style="--c:#0f8a8a"><div class="t">Deploy</div><div class="r" id="ch_deploy"></div></div>
+</div>
 <div id="modebanner"></div>
-<div class="tabs"><button id="tab1" class="tab on">Design &amp; deploy</button><button id="tab2" class="tab">Delete resources <span id="tdcount"></span></button></div>
+<div class="tabs"><button id="tabD" class="tab on">Design</button><button id="tabY" class="tab">Deploy</button><button id="tabX" class="tab">Delete resources <span id="tdcount"></span></button></div>
 <div id="pane1">
 <div class="card" id="work"></div>
 <div id="out"></div>
@@ -181,13 +189,17 @@ const EXAMPLES=[
  ['GKE Autopilot','A private GKE Autopilot cluster in asia-south1 with private nodes, Workload Identity and its own subnet with secondary ranges for pods and services. Do not create Cloud NAT or a Cloud Router.'],
  ['Insecure ask (should be fixed)','A public Cloud Storage bucket that anyone on the internet can read.']];
 let actions=false;
-const S={run:null,runs:[],job:null,steps:[],base:[],text:'',err:'',detOpen:false,focus:null,delAsk:false};
+const S={tab:'design',run:null,runs:[],job:null,steps:[],base:[],text:'',err:'',detOpen:false,focus:null,delAsk:false};
 function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e;}
 function btn(txt,cls,fn){const b=el('button',cls,txt);b.onclick=fn;return b;}
 function cell(t){const td=document.createElement('td');if(t instanceof Node)td.append(t);else td.textContent=t==null?'':t;return td;}
 function costText(run){return run&&run.cost?('USD '+run.cost.low+'-'+run.cost.high+' (cap '+run.cost.cap+')'):'';}
-function showTab(n){$('pane1').style.display=n===1?'block':'none';$('pane2').style.display=n===2?'block':'none';$('tab1').className='tab'+(n===1?' on':'');$('tab2').className='tab'+(n===2?' on':'');}
-$('tab1').onclick=()=>showTab(1);$('tab2').onclick=()=>showTab(2);
+function showTab(n,noRender){S.tab=n;$('pane1').style.display=n==='delete'?'none':'block';$('pane2').style.display=n==='delete'?'block':'none';
+  $('tabD').className='tab'+(n==='design'?' on':'');$('tabY').className='tab'+(n==='deploy'?' on':'');$('tabX').className='tab'+(n==='delete'?' on':'');if(!noRender)render();}
+$('tabD').onclick=()=>showTab('design');$('tabY').onclick=()=>showTab('deploy');$('tabX').onclick=()=>showTab('delete');
+const DEPLOY_VIEWS=['planned','approved','deploying','applied','deleting','destroyed'];
+function tabOf(v){return DEPLOY_VIEWS.indexOf(v)>=0?'deploy':'design';}
+function autoTab(){if(S.tab==='delete')return;showTab(tabOf(view()),true);}
 
 function designState(steps,finished){
   let a='todo',t='todo',sc='todo',f='todo';
@@ -218,12 +230,13 @@ function chipStates(){
   return c;
 }
 function renderChips(){
-  const c=chipStates(),box=$('steps8');box.textContent='';
-  c.forEach((s,i)=>{
-    const b=el('button','s '+s+(s==='active'&&jobRunning()?' pulse':''),(s==='done'?'✓ ':s==='bad'?'✗ ':'')+NAMES[i]);
-    if(i===5)b.className+=' human';
+  const c=chipStates();
+  const boxes=['ch_design','ch_design','ch_design','ch_design','ch_plan','ch_approve','ch_deploy','ch_deploy'];
+  ['ch_design','ch_plan','ch_approve','ch_deploy'].forEach(id=>{$(id).textContent='';});
+  c.forEach((st,i)=>{
+    const b=el('button','s '+st+(st==='active'&&jobRunning()?' pulse':''),(st==='done'?'\u2713 ':st==='bad'?'\u2717 ':'')+NAMES[i]);
     b.onclick=()=>{if(AG[i]){S.focus=AG[i];S.detOpen=true;render();const t=document.querySelector('[data-agent="'+AG[i]+'"]');if(t)t.scrollIntoView({behavior:'smooth',block:'center'});}};
-    box.append(b);
+    $(boxes[i]).append(b);
   });
 }
 function view(){
@@ -259,6 +272,9 @@ function confirmRow(run,verb,cls,onGo){
 function panel(){
   const box=$('work');box.textContent='';
   const v=view(),r=S.run;
+  const t=tabOf(v);
+  if(S.tab==='design'&&t==='deploy'){bridge(box,v,r,true);return;}
+  if(S.tab==='deploy'&&t==='design'){bridge(box,v,r,false);return;}
   if(v==='form'||v==='design_failed'){
     box.append(el('h2',null,'What do you need?'));
     box.append(el('p','note','Describe the infrastructure in plain English. Nothing is created until you approve.'));
@@ -332,11 +348,24 @@ function panel(){
     if(S.delAsk){box.append(el('p','note','This permanently deletes every resource of this run in '+r.project+'.'));box.append(confirmRow(r,'Confirm delete','danger',v=>startDelete(r.run_id,v)));}
     box.append(errLine());return;
   }
-  if(v==='deleting'){box.append(el('h2',null,'Deleting resources'),el('p','note','Running terraform destroy. This can take a few minutes.'),run,details());return;}
+  if(v==='deleting'){box.append(el('h2',null,'Deleting resources'),el('p','note run','Delete is running: terraform destroy. This can take a few minutes.'),run,details());return;}
   if(v==='destroyed'){
     box.append(el('h2',null,'Resources deleted'),run,el('p','note','Everything this run created has been removed.'));
     const bar=el('div','bar');bar.append(btn('New request','primary',newRequest));box.append(bar);return;
   }
+}
+function bridge(box,v,r,toDeploy){
+  if(toDeploy){
+    box.append(el('h2',null,v==='destroyed'?'Resources deleted':'Continue in the Deploy tab'));
+    if(r){const p=el('p','note');p.textContent='Run id: ';p.append(el('span','mono',r.run_id));box.append(p);
+      const tl=el('div','tiles');tl.append(tile('Status',LABEL[r.status]||r.status),tile('Resources',r.resources),tile('Cost / month',costText(r)));box.append(tl);}
+    const bar=el('div','bar');
+    if(v!=='destroyed')bar.append(btn('Continue to Deploy','primary',()=>showTab('deploy')));
+    bar.append(btn('New request',v==='destroyed'?'primary':'',newRequest));box.append(bar);return;
+  }
+  box.append(el('h2',null,'Nothing to deploy yet'));
+  box.append(el('p','note',r?'This run is not ready to deploy ('+(LABEL[r.status]||r.status)+'). Finish the Design steps first.':'Design and plan something first, then come back here to approve and deploy.'));
+  const bar=el('div','bar');bar.append(btn('Back to Design','primary',()=>showTab('design')));box.append(bar);
 }
 function renderRuns(){
   const tb=$('runs'),tdb=$('tdruns');tb.textContent='';tdb.textContent='';
@@ -369,9 +398,9 @@ async function loadRuns(){
   S.runs=(await r.json()).runs;
   if(S.run){const f=S.runs.find(x=>x.run_id===S.run.run_id);if(f)S.run=f;}
 }
-async function refreshRun(id){await loadRuns();S.run=S.runs.find(x=>x.run_id===id)||S.run;S.err='';S.delAsk=false;render();}
-function selectRun(id){S.run=S.runs.find(x=>x.run_id===id)||null;S.job=null;S.steps=[];S.base=[];S.err='';S.delAsk=false;location.hash='run='+id;showTab(1);render();window.scrollTo({top:0,behavior:'smooth'});}
-function newRequest(){S.run=null;S.job=null;S.steps=[];S.base=[];S.err='';S.delAsk=false;history.replaceState(null,'',location.pathname);render();}
+async function refreshRun(id){await loadRuns();S.run=S.runs.find(x=>x.run_id===id)||S.run;S.err='';S.delAsk=false;autoTab();render();}
+function selectRun(id){S.run=S.runs.find(x=>x.run_id===id)||null;S.job=null;S.steps=[];S.base=[];S.err='';S.delAsk=false;location.hash='run='+id;autoTab();render();window.scrollTo({top:0,behavior:'smooth'});}
+function newRequest(){S.run=null;S.job=null;S.steps=[];S.base=[];S.err='';S.delAsk=false;history.replaceState(null,'',location.pathname);showTab('design');}
 
 async function pollJob(id,kind){
   while(true){
@@ -391,6 +420,7 @@ async function pollJob(id,kind){
   const rid=S.job&&S.job.run_id;
   if(rid){S.run=S.runs.find(x=>x.run_id===rid)||S.run;if(S.run)location.hash='run='+S.run.run_id;}
   if(kind==='design'&&S.job&&S.job.state==='done'&&!S.run)S.err='The design finished but no run was found.';
+  if(S.job&&S.job.state==='done'&&(kind==='plan'||kind==='teardown'))autoTab();
   render();
 }
 async function startJob(path,body,kind){
@@ -405,11 +435,11 @@ function startDesign(){
   const text=(S.text||'').trim();
   if(text.length<10){S.err='Describe the request in a sentence or more.';render();return;}
   if(!actions){designOnly(text);return;}
-  S.run=null;S.steps=[];S.base=[];S.delAsk=false;
+  S.run=null;S.steps=[];S.base=[];S.delAsk=false;showTab('design',true);
   startJob('/api/actions/design',{request:text},'design');
 }
-function startPlan(id){S.base=S.steps.slice();startJob('/api/actions/'+id+'/plan',{},'plan');}
-function startDeploy(id){S.base=S.steps.slice();startJob('/api/actions/'+id+'/deploy',{},'deploy');}
+function startPlan(id){showTab('design',true);S.base=S.steps.slice();startJob('/api/actions/'+id+'/plan',{},'plan');}
+function startDeploy(id){showTab('deploy',true);S.base=S.steps.slice();startJob('/api/actions/'+id+'/deploy',{},'deploy');}
 function startDelete(id,confirm){S.base=S.steps.slice();S.delAsk=false;startJob('/api/actions/'+id+'/teardown',{confirm},'teardown');}
 async function designOnly(text){
   const out=$('out');out.textContent='';S.err='Running (this takes up to a minute)...';render();
@@ -428,7 +458,7 @@ function confirmBox2(acts,run){
     acts.append(el('div','note','This permanently DELETES every resource of this run in '+run.project+'.'));
     const inp=el('input');inp.placeholder='type: '+run.run_id;inp.style.width='15rem';
     const go=btn('Confirm delete','danger',()=>{
-      if(inp.value.trim()!==run.run_id){$('status2').textContent='The text does not match the run id ('+run.run_id+').';return;}
+      if(inp.value.trim()!==run.run_id){$('status2').className='note run';$('status2').textContent='The text does not match the run id ('+run.run_id+').';return;}
       del2(run.run_id,inp.value.trim());});
     acts.append(inp,go,btn('Cancel','',()=>renderRuns()));inp.focus();}));
 }
@@ -436,25 +466,25 @@ async function del2(id,confirm){
   const out=$('out2'),st=$('status2');out.textContent='';
   try{
     const d=await post('/api/actions/'+id+'/teardown',{confirm});
-    st.textContent='Delete resources ... running (can take several minutes)';
+    st.className='note run';st.textContent='Delete resources ... running (can take several minutes)';
     while(true){
       await new Promise(r=>setTimeout(r,3000));
       const r=await fetch('/api/jobs/'+d.job_id,{headers:H});const j=await r.json();
       if(!r.ok){st.textContent=j.detail||'Job lookup failed';return;}
       out.textContent='';
       for(const s of j.steps){const b=el('div','step');b.append(el('h3',null,s.agent),el('pre',null,s.text));out.append(b);}
-      if(j.state==='done'){st.textContent='Delete resources: done.';break;}
-      if(j.state==='failed'){st.textContent='Delete resources failed: '+j.error;break;}
+      if(j.state==='done'){st.className='note okc';st.textContent='Delete resources: done.';break;}
+      if(j.state==='failed'){st.className='note run';st.textContent='Delete resources failed: '+j.error;break;}
     }
-  }catch(e){st.textContent='Error: '+e.message;}
+  }catch(e){st.className='note run';st.textContent='Error: '+e.message;}
   await loadRuns();render();
 }
 (async()=>{
   const m=await (await fetch('/api/mode')).json();actions=m.actions;
   if(actions){$('runsbox').style.display='block';await loadRuns();
     const h=(location.hash.match(/run=([\w-]+)/)||[])[1];
-    if(h&&S.runs.find(x=>x.run_id===h))S.run=S.runs.find(x=>x.run_id===h);}
-  else{$('steps8').style.display='none';$('phases').style.display='none';
+    if(h&&S.runs.find(x=>x.run_id===h)){S.run=S.runs.find(x=>x.run_id===h);autoTab();}}
+  else{$('phasebar').style.display='none';$('tabY').style.display='none';$('tabX').style.display='none';
     const b=$('modebanner');b.className='banner';b.textContent='Design-only mode: designs, reviews and costs. To deploy, run this UI on your machine with AGENTOPS_UI_ACTIONS=true.';}
   render();
 })();
