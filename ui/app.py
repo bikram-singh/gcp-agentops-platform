@@ -52,73 +52,68 @@ PAGE = r"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>GCP AgentOps Platform</title>
 <style>
- :root{--bg:#0a0e1a;--card:rgba(255,255,255,.045);--line:rgba(255,255,255,.09);--text:#e8ebf5;--muted:#8d95ab;
-       --a1:#4f8cff;--a2:#8b5cf6;--ok:#22c55e;--warn:#f59e0b;--bad:#ef4444;--mono:ui-monospace,SFMono-Regular,Consolas,Menlo,monospace}
+ :root{--blue:#1f5fcf;--blue2:#2f74e6;--navy:#143a86;--bg:#eef2f9;--card:#fff;--line:#dbe3f1;--text:#1b2a4a;--muted:#6a7896;
+       --ok:#1e9e4a;--okbg:#dcf5e1;--warn:#b7791f;--warnbg:#fdf0d3;--bad:#c2332b;--badbg:#fde4e2;--mono:ui-monospace,SFMono-Regular,Consolas,Menlo,monospace}
  *{box-sizing:border-box}
- html{color-scheme:dark}
- body{margin:0;min-height:100vh;color:var(--text);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
-      background:radial-gradient(900px 500px at 10% -10%,rgba(79,140,255,.22),transparent 60%),
-                 radial-gradient(800px 500px at 100% 0%,rgba(139,92,246,.20),transparent 55%),var(--bg)}
- .wrap{max-width:1040px;margin:0 auto;padding:2rem 1.2rem 4rem}
- header{display:flex;align-items:center;gap:.9rem;margin-bottom:.4rem}
- .logo{width:46px;height:46px;border-radius:13px;background:linear-gradient(135deg,var(--a1),var(--a2));display:grid;place-items:center;
-       box-shadow:0 8px 30px rgba(79,140,255,.35)}
- .logo svg{width:26px;height:26px}
- h1{margin:0;font-size:1.7rem;letter-spacing:-.02em}
- h1 span{background:linear-gradient(90deg,var(--a1),var(--a2));-webkit-background-clip:text;background-clip:text;color:transparent}
- .sub{color:var(--muted);margin:.2rem 0 1.1rem;max-width:760px}
- .flow{display:flex;flex-wrap:wrap;gap:.35rem;align-items:center;margin:.2rem 0 1.2rem;font-size:.78rem;color:var(--muted)}
- .flow b{font-weight:500;padding:.18rem .6rem;border:1px solid var(--line);border-radius:99px;background:var(--card)}
- .flow i{font-style:normal;opacity:.5}
- .flow b.human{border-color:rgba(245,158,11,.5);color:#fbbf24}
- .banner{display:flex;gap:.6rem;align-items:center;padding:.7rem 1rem;border-radius:12px;background:var(--card);border:1px solid var(--line);
-         margin:.4rem 0 1.2rem;font-size:.88rem;color:var(--muted)}
- .banner:before{content:"";width:9px;height:9px;border-radius:50%;background:var(--ok);box-shadow:0 0 12px var(--ok);flex:none}
- .card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:1.2rem;backdrop-filter:blur(6px);margin-bottom:1.2rem}
- .tabs{display:inline-flex;gap:.25rem;padding:.25rem;border-radius:99px;background:var(--card);border:1px solid var(--line);margin-bottom:1.1rem}
+ body{margin:0;min-height:100vh;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+ .hero{background:linear-gradient(135deg,var(--navy),var(--blue) 55%,var(--blue2));color:#fff;padding:1.6rem 1.2rem 1.5rem;box-shadow:0 6px 24px rgba(31,95,207,.25)}
+ .hero .in{max-width:1040px;margin:0 auto;display:flex;gap:1rem;align-items:center}
+ .logo{width:54px;height:54px;border-radius:14px;background:#fff;display:grid;place-items:center;flex:none;box-shadow:0 4px 14px rgba(0,0,0,.2)}
+ .logo svg{width:30px;height:30px}
+ .hero h1{margin:0;font-size:1.75rem;letter-spacing:-.02em}
+ .hero p{margin:.15rem 0 0;color:rgba(255,255,255,.82)}
+ .wrap{max-width:1040px;margin:0 auto;padding:1.3rem 1.2rem 4rem}
+ .flow{display:flex;flex-wrap:wrap;gap:.35rem;align-items:center;margin:0 0 1rem;font-size:.78rem;color:var(--muted)}
+ .flow b{font-weight:600;padding:.2rem .65rem;border:1px solid var(--line);border-radius:99px;background:#fff;color:var(--navy)}
+ .flow i{font-style:normal;opacity:.6}
+ .flow b.human{background:var(--warnbg);border-color:#f0d08a;color:var(--warn)}
+ .banner{display:flex;gap:.6rem;align-items:center;padding:.7rem 1rem;border-radius:12px;background:#fff;border:1px solid var(--line);
+         border-left:4px solid var(--ok);margin:0 0 1.1rem;font-size:.88rem;color:var(--muted)}
+ .card{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--blue);border-radius:14px;padding:1.2rem;margin-bottom:1.2rem;box-shadow:0 2px 10px rgba(31,60,120,.06)}
+ .tabs{display:inline-flex;gap:.25rem;padding:.25rem;border-radius:99px;background:#fff;border:1px solid var(--line);margin-bottom:1.1rem}
  .tab{background:none;border:0;color:var(--muted);padding:.5rem 1.1rem;border-radius:99px;font:inherit;cursor:pointer;margin:0;transition:.15s}
- .tab:hover{color:var(--text)}
- .tab.on{background:linear-gradient(135deg,var(--a1),var(--a2));color:#fff;font-weight:600;box-shadow:0 4px 18px rgba(79,140,255,.35)}
- textarea,input{width:100%;font:inherit;color:var(--text);background:rgba(0,0,0,.28);border:1px solid var(--line);border-radius:12px;padding:.8rem .9rem;outline:none;transition:.15s}
+ .tab:hover{color:var(--navy)}
+ .tab.on{background:var(--blue);color:#fff;font-weight:600;box-shadow:0 4px 14px rgba(31,95,207,.35)}
+ textarea,input{width:100%;font:inherit;color:var(--text);background:#f8faff;border:1px solid var(--line);border-radius:10px;padding:.8rem .9rem;outline:none;transition:.15s}
  textarea{height:110px;resize:vertical}
- textarea:focus,input:focus{border-color:var(--a1);box-shadow:0 0 0 3px rgba(79,140,255,.2)}
- ::placeholder{color:#5d657a}
+ textarea:focus,input:focus{border-color:var(--blue);box-shadow:0 0 0 3px rgba(31,95,207,.15);background:#fff}
+ ::placeholder{color:#97a3bd}
  .chips{display:flex;flex-wrap:wrap;gap:.4rem;margin:.7rem 0 .2rem}
- .chip{font:inherit;font-size:.8rem;color:var(--muted);background:var(--card);border:1px solid var(--line);border-radius:99px;padding:.3rem .75rem;cursor:pointer;margin:0;transition:.15s}
- .chip:hover{color:var(--text);border-color:var(--a1)}
- button{font:inherit;cursor:pointer;margin:.2rem .35rem .2rem 0;border-radius:10px;padding:.45rem 1rem;border:1px solid var(--line);background:var(--card);color:var(--text);transition:.15s}
- button:hover:not(:disabled){filter:brightness(1.15)}
+ .chip{font:inherit;font-size:.8rem;color:var(--navy);background:#eaf0fc;border:1px solid #cfdcf6;border-radius:99px;padding:.3rem .75rem;cursor:pointer;margin:0;transition:.15s}
+ .chip:hover{background:var(--blue);color:#fff;border-color:var(--blue)}
+ button{font:inherit;cursor:pointer;margin:.2rem .35rem .2rem 0;border-radius:10px;padding:.45rem 1rem;border:1px solid var(--line);background:#fff;color:var(--text);transition:.15s}
+ button:hover:not(:disabled){filter:brightness(.96)}
  button:disabled{opacity:.5;cursor:default}
- button.primary{background:linear-gradient(135deg,var(--a1),var(--a2));border:0;color:#fff;font-weight:600;padding:.65rem 1.4rem;box-shadow:0 6px 22px rgba(79,140,255,.35)}
- button.ok{background:var(--ok);border:0;color:#04210f;font-weight:600}
- button.danger{background:rgba(239,68,68,.12);color:#fca5a5;border:1px solid rgba(239,68,68,.5)}
+ button.primary{background:var(--blue);border:0;color:#fff;font-weight:600;padding:.65rem 1.4rem;box-shadow:0 6px 18px rgba(31,95,207,.3)}
+ button.ok{background:var(--ok);border:0;color:#fff;font-weight:600}
+ button.danger{background:#fff;color:var(--bad);border:1px solid #e8aaa6}
+ button.danger:hover:not(:disabled){background:var(--badbg)}
  .bar{display:flex;align-items:center;gap:.8rem;margin-top:.8rem;flex-wrap:wrap}
  .note{color:var(--muted);font-size:.88rem}
- .step{border:1px solid var(--line);border-radius:14px;margin:.8rem 0;overflow:hidden;background:rgba(0,0,0,.2)}
- .step h3{margin:0;padding:.5rem .9rem;font-size:.74rem;text-transform:uppercase;letter-spacing:.09em;color:var(--a1);
-          background:rgba(79,140,255,.08);border-bottom:1px solid var(--line)}
- .step pre{margin:0;padding:.9rem;white-space:pre-wrap;word-break:break-word;font:.84rem/1.55 var(--mono);color:#cdd3e6;max-height:420px;overflow:auto}
- h2{margin:0 0 .2rem;font-size:1.05rem}
- table{width:100%;border-collapse:collapse;margin-top:.6rem}
- th{color:var(--muted);font-weight:500;font-size:.75rem;text-transform:uppercase;letter-spacing:.07em}
- th,td{border-bottom:1px solid var(--line);padding:.7rem .5rem;text-align:left;font-size:.9rem;vertical-align:top}
+ .step{border:1px solid var(--line);border-radius:12px;margin:.8rem 0;overflow:hidden;background:#fff;box-shadow:0 2px 8px rgba(31,60,120,.05)}
+ .step h3{margin:0;padding:.55rem .95rem;font-size:.74rem;text-transform:uppercase;letter-spacing:.09em;color:#fff;background:var(--blue)}
+ .step pre{margin:0;padding:.9rem;white-space:pre-wrap;word-break:break-word;font:.84rem/1.55 var(--mono);color:#26365a;background:#f8faff;max-height:420px;overflow:auto}
+ h2{margin:0 0 .2rem;font-size:1.05rem;color:var(--navy)}
+ table{width:100%;border-collapse:collapse;margin-top:.8rem;border-radius:10px;overflow:hidden}
+ th{background:var(--blue);color:#fff;font-weight:600;font-size:.74rem;text-transform:uppercase;letter-spacing:.07em}
+ th,td{border-bottom:1px solid var(--line);padding:.7rem .75rem;text-align:left;font-size:.9rem;vertical-align:top}
+ tbody tr:nth-child(even){background:#f8faff}
  tr:last-child td{border-bottom:0}
  td:first-child{font-family:var(--mono);font-size:.84rem}
- .badge{display:inline-block;padding:.15rem .7rem;border-radius:99px;font-size:.76rem;font-weight:600;background:rgba(255,255,255,.08);color:var(--muted)}
- .badge.planned{background:rgba(79,140,255,.16);color:#8fb4ff}
- .badge.approved{background:rgba(245,158,11,.16);color:#fbbf24}
- .badge.deployed,.badge.applied{background:rgba(34,197,94,.16);color:#4ade80}
- .badge.blocked,.badge.stale{background:rgba(239,68,68,.16);color:#fca5a5}
- .badge.destroyed{background:rgba(255,255,255,.06);color:#6b7388}
- .badge.designed{background:rgba(139,92,246,.16);color:#c4b5fd}
- #tdcount{opacity:.85}
-</style></head><body><div class="wrap">
-<header>
- <div class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 18a4 4 0 0 1-.5-7.97A5.5 5.5 0 0 1 17 8.5a3.75 3.75 0 0 1 .5 7.5"/><path d="M12 12v8M9 17l3 3 3-3"/></svg></div>
- <h1>GCP <span>AgentOps</span> Platform</h1>
-</header>
-<p class="sub">Describe the infrastructure in plain English. AI agents design it, write Terraform, review it for security, estimate cost and plan it.
-You approve, deploy and delete.</p>
+ .badge{display:inline-block;padding:.15rem .7rem;border-radius:99px;font-size:.76rem;font-weight:700;background:#e8ecf4;color:var(--muted)}
+ .badge.planned{background:#dce8ff;color:var(--blue)}
+ .badge.approved{background:var(--warnbg);color:var(--warn)}
+ .badge.deployed,.badge.applied{background:var(--okbg);color:var(--ok)}
+ .badge.blocked,.badge.stale{background:var(--badbg);color:var(--bad)}
+ .badge.destroyed{background:#eceff5;color:#8793ad}
+ .badge.designed{background:#ece4fb;color:#6b46c1}
+ #tdcount{opacity:.9}
+</style></head><body>
+<div class="hero"><div class="in">
+ <div class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="#1f5fcf" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 18a4 4 0 0 1-.5-7.97A5.5 5.5 0 0 1 17 8.5a3.75 3.75 0 0 1 .5 7.5"/><path d="M12 12v8M9 17l3 3 3-3"/></svg></div>
+ <div><h1>GCP AgentOps Platform</h1><p>Describe the infrastructure in plain English. AI agents design, review and cost it. You approve, deploy and delete.</p></div>
+</div></div>
+<div class="wrap">
 <div class="flow"><b>Architect</b><i>→</i><b>Terraform</b><i>→</i><b>Security review</b><i>→</i><b>FinOps</b><i>→</i><b>Plan</b><i>→</i><b class="human">You approve</b><i>→</i><b>Deploy</b><i>→</i><b>Observe</b></div>
 <div id="modebanner"></div>
 <div class="tabs"><button id="tab1" class="tab on">Design &amp; deploy</button><button id="tab2" class="tab">Delete resources <span id="tdcount"></span></button></div>
