@@ -24,6 +24,9 @@ Rules:
   artifactregistry, secretmanager, cloudkms, iam, iamcredentials, dns, logging, monitoring, cloudresourcemanager,
   serviceusage, cloudbuild, aiplatform, eventarc, workflows, cloudfunctions, redis, firestore, each written as
   <name>.googleapis.com. Cloud KMS is cloudkms.googleapis.com (never kms.googleapis.com).
+- Cloud KMS key rings and crypto keys can never be deleted in GCP, so a fixed name fails with "already exists" on the
+  next deployment. Add a random_id (byte_length = 2) and append its hex to every key ring name, for example
+  name = "logs-keyring-${random_id.suffix.hex}". Crypto key names may stay fixed because the key ring is new each time.
 - GCP resources only. Providers: only hashicorp/google (and hashicorp/random if needed).
 - On every google_service_networking_connection set deletion_policy = "ABANDON" so destroying the stack does not fail
   while Cloud SQL's producer network is still being cleaned up.

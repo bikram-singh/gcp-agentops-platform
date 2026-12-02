@@ -136,6 +136,34 @@ def plan_terraform(run_id: str) -> dict:
     }
 
 
+def _replan_within_approval(run_dir: Path, summary: dict) -> tuple[dict | None, str | None]:
+    """Plan again after a stale-plan error. Returns (info, None) if the new plan is safe to apply, else (None, reason).
+
+    Safe means: the guard still passes and every change is a create that the human already approved.
+    Resources that already exist (done by an earlier partial apply) simply drop out of the plan.
+    """
+    project = summary["project"]
+    plan = run_tf(["plan", "-input=false", "-no-color", "-out=tfplan", "-var", f"project_id={project}"], run_dir)
+    if plan.returncode != 0:
+        return None, "planning again failed: " + _tail(plan, 600)
+    shown = run_tf(["show", "-json", "tfplan"], run_dir)
+    if shown.returncode != 0:
+        return None, "could not read the new plan."
+    try:
+        plan_json = json.loads(shown.stdout)
+    except json.JSONDecodeError:
+        return None, "could not read the new plan."
+    violations = evaluate_plan(plan_json, summary["cost"]["high"], max_monthly_usd(), project)
+    if violations:
+        return None, "; ".join(violations)
+    approved = {c["address"] for c in summary["resources"]["changes"]}
+    new = summarize_plan(plan_json)["changes"]
+    extra = sorted(c["address"] for c in new if c["address"] not in approved)
+    if extra:
+        return None, "it contains changes that were not approved: " + ", ".join(extra) + "."
+    return {"to_create": len(new), "already_done": len(approved) - len(new)}, None
+
+
 def apply_plan(run_id: str) -> dict:
     """Apply the saved, human-approved plan to the sandbox project. Refuses if not approved.
 
@@ -164,12 +192,34 @@ def apply_plan(run_id: str) -> dict:
     except subprocess.TimeoutExpired:
         audit.record("apply_timeout", run_id)
         return {"status": "error", "reason": "terraform apply timed out; check the sandbox project and state"}
+    replanned = None
+    if result.returncode != 0 and "saved plan is stale" in (result.stdout + result.stderr).lower():
+        # Something changed in the state since planning (for example an earlier failed apply created part of it).
+        # Plan again; go on only if the new plan is a subset of what the human approved.
+        replanned, problem = _replan_within_approval(run_dir, summary)
+        if problem:
+            audit.record("apply_failed", run_id, project=summary["project"], reason="stale plan, " + problem)
+            return {"status": "error", "step": "replan",
+                    "reason": "The saved plan was stale and the new plan is not within what you approved: " + problem
+                              + " Create the plan again and approve it again."}
+        result = run_tf(["apply", "-input=false", "-no-color", "tfplan"], run_dir, timeout=1800)
     if result.returncode != 0:
         audit.record("apply_failed", run_id, project=summary["project"])
-        return {"status": "error", "step": "apply", "output": _tail(result)}
+        out = _tail(result)
+        low = out.lower()
+        resp = {"status": "error", "step": "apply", "output": out}
+        if "alreadyexists" in low or "already exists" in low:
+            resp["hint"] = ("A resource with this name already exists outside this run's state (Cloud KMS key rings "
+                            "can never be deleted). Design again so the names are unique, or import the resource.")
+        return resp
     (run_dir / "APPLIED.json").write_text(
         json.dumps({"run_id": run_id, "project": summary["project"],
                     "applied_at": datetime.now(timezone.utc).isoformat()}, indent=2), encoding="utf-8")
-    audit.record("applied", run_id, project=summary["project"], resources=summary["resources"]["total"])
-    return {"status": "applied", "project": summary["project"], "resources": summary["resources"]["total"],
-            "output": _tail(result, 1500), "reminder": f"destroy when finished: python -m scripts.teardown {run_id}"}
+    audit.record("applied", run_id, project=summary["project"], resources=summary["resources"]["total"],
+                 replanned=bool(replanned))
+    out = {"status": "applied", "project": summary["project"], "resources": summary["resources"]["total"],
+           "output": _tail(result, 1500), "reminder": f"destroy when finished: python -m scripts.teardown {run_id}"}
+    if replanned:
+        out["note"] = (f"The saved plan was stale, so it was planned again inside the approved scope: "
+                       f"{replanned['to_create']} to create, {replanned['already_done']} already existed or were done.")
+    return out

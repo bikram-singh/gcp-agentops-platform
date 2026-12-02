@@ -195,3 +195,50 @@ def test_observer_ignores_data_sources(run, monkeypatch):
     monkeypatch.setattr(obs, "run_tf", fake_tf)
     r = obs.check_deployment("r1")
     assert r["healthy"] is True and r["resources_in_state"] == 1 and "google_project" not in r["by_type"]
+
+
+def _stale_then_replan(d, calls, plan_changes, apply_results, monkeypatch):
+    state = {"n": 0}
+
+    def fake_tf(args, cwd, timeout=900):
+        calls.append(args[0])
+        if args[0] == "show":
+            return subprocess.CompletedProcess(args, 0, json.dumps({"resource_changes": plan_changes()}), "")
+        if args[0] == "apply":
+            r = apply_results[min(state["n"], len(apply_results) - 1)]
+            state["n"] += 1
+            return subprocess.CompletedProcess(args, r[0], r[1], r[2])
+        (cwd / "tfplan").write_bytes(b"plan-bytes")
+        return subprocess.CompletedProcess(args, 0, "ok", "")
+    monkeypatch.setattr(dep, "run_tf", fake_tf)
+
+
+def test_stale_plan_is_replanned_within_approval(run, monkeypatch):
+    d, calls = run
+    dep.plan_terraform("r1")
+    approval.write_approval(d)
+    stale = (1, "", "Error: Saved plan is stale")
+    _stale_then_replan(d, calls, lambda: [rc("n", "google_compute_network")], [stale, (0, "done", "")], monkeypatch)
+    r = dep.apply_plan("r1")
+    assert r["status"] == "applied" and calls.count("apply") == 2 and "planned again" in r["note"]
+
+
+def test_stale_plan_with_new_changes_is_refused(run, monkeypatch):
+    d, calls = run
+    dep.plan_terraform("r1")
+    approval.write_approval(d)
+    stale = (1, "", "Error: Saved plan is stale")
+    _stale_then_replan(d, calls, lambda: [rc("n", "google_compute_network"), rc("other", "google_compute_network")],
+                       [stale, (0, "done", "")], monkeypatch)
+    r = dep.apply_plan("r1")
+    assert r["status"] == "error" and "not approved" in r["reason"] and calls.count("apply") == 1
+
+
+def test_already_exists_error_gets_a_hint(run, monkeypatch):
+    d, calls = run
+    dep.plan_terraform("r1")
+    approval.write_approval(d)
+    _stale_then_replan(d, calls, lambda: [rc("n", "google_compute_network")],
+                       [(1, "", "Error 409: Requested entity already exists")], monkeypatch)
+    r = dep.apply_plan("r1")
+    assert r["status"] == "error" and "KMS" in r["hint"]
