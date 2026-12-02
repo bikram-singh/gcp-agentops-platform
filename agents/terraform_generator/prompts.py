@@ -59,6 +59,8 @@ Per-service rules (the security reviewer and the deploy guard enforce these):
 - Artifact Registry: google_artifact_registry_repository with format and location, labels, IAM for service accounts only.
 - Cloud DNS: private zones (visibility = "private") with private_visibility_config.
 - Never create public load balancers, external IP addresses, or public endpoints.
+- Workflows and Eventarc triggers get their own service account (set service_account). A Firestore database must set
+  deletion_policy = "DELETE" and delete_protection_state = "DELETE_PROTECTION_DISABLED". Enable cloudtasks.googleapis.com for Cloud Tasks.
 
 Steps:
 1. Choose a short run_id (letters, digits, '-') from the design summary.

@@ -28,6 +28,13 @@ ALLOWED_TYPES = {
     "google_secret_manager_secret_iam_member",
     "google_kms_key_ring", "google_kms_crypto_key", "google_kms_crypto_key_iam_member",
     "google_service_account", "google_service_account_iam_member", "google_project_iam_member",
+    # Orchestration and events
+    "google_workflows_workflow", "google_cloud_tasks_queue", "google_eventarc_trigger",
+    # Observability
+    "google_logging_project_sink", "google_logging_metric",
+    "google_monitoring_notification_channel", "google_monitoring_alert_policy",
+    # Database and edge security
+    "google_firestore_database", "google_compute_security_policy",
 }
 # Types whose provider default (or a careless setting) blocks `terraform destroy`; the sandbox must stay destroyable.
 DELETION_PROTECTED_TYPES = {
@@ -47,6 +54,7 @@ ALLOWED_APIS = {
     "cloudresourcemanager.googleapis.com", "serviceusage.googleapis.com", "cloudbuild.googleapis.com",
     "aiplatform.googleapis.com", "eventarc.googleapis.com", "workflows.googleapis.com",
     "cloudfunctions.googleapis.com", "redis.googleapis.com", "firestore.googleapis.com",
+    "cloudtasks.googleapis.com",
 }
 # Read-only lookups (Terraform `data` blocks). They create nothing, so they are allowed and not counted as resources.
 # Typical use: the email of the Cloud Storage or Pub/Sub service agent, to grant it a role on a topic or key.
@@ -109,6 +117,9 @@ def evaluate_plan(plan: dict, cost_high: float, max_monthly_usd: float, project:
                 violations.append(f"{addr}: member must be a service account, got '{member}'")
         if rtype in DELETION_PROTECTED_TYPES and after.get("deletion_protection") is True:
             violations.append(f"{addr}: set deletion_protection = false so the sandbox can be destroyed")
+        if rtype == "google_firestore_database" and after.get("deletion_policy") != "DELETE":
+            violations.append(f"{addr}: set deletion_policy = \"DELETE\" so the sandbox can remove the database "
+                              "(the default leaves it behind)")
         if rtype == "google_sql_database_instance" and after.get("deletion_protection") is not False:
             violations.append(f"{addr}: set deletion_protection = false so the sandbox can be destroyed")
     if cost_high > max_monthly_usd:

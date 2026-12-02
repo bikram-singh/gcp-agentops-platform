@@ -151,3 +151,21 @@ def test_generator_prompt_names_the_kms_api():
     from agents.terraform_generator import prompts
     text = " ".join(str(v) for v in vars(prompts).values() if isinstance(v, str))
     assert "cloudkms.googleapis.com" in text
+
+
+def test_new_orchestration_and_observability_types_are_allowed():
+    for t in ("google_workflows_workflow", "google_cloud_tasks_queue", "google_eventarc_trigger", "google_logging_project_sink",
+              "google_monitoring_alert_policy", "google_firestore_database", "google_compute_security_policy"):
+        assert t in guard.ALLOWED_TYPES
+
+
+def test_firestore_must_be_destroyable():
+    bad = guard.evaluate_plan({"resource_changes": [rc("fs", "google_firestore_database", {"deletion_policy": "ABANDON"})]}, 10, 100)
+    ok = guard.evaluate_plan({"resource_changes": [rc("fs", "google_firestore_database", {"deletion_policy": "DELETE"})]}, 10, 100)
+    assert bad and "deletion_policy" in bad[0] and not ok
+
+
+def test_firestore_and_workflow_rules(tmp_path):
+    res = review(tmp_path, 'resource "google_firestore_database" "d" {\n name = "(default)"\n}\n'
+                           'resource "google_workflows_workflow" "w" {\n name = "w"\n}\n')
+    assert "FIRESTORE-DESTROY" in ids(res, "FAIL") and "RUNS-AS-DEFAULT-SA" in ids(res, "WARN")

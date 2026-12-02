@@ -8,6 +8,7 @@ import json
 import os
 import re
 import subprocess
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -197,6 +198,21 @@ def _replan_within_approval(run_dir: Path, summary: dict) -> tuple[dict | None, 
     return {"to_create": len(new), "already_done": len(approved) - len(new)}, None
 
 
+# Google's APIs are eventually consistent: a resource that was just created can briefly read as "not found" when the next
+# resource asks for it (for example an IAM binding on a new Pub/Sub subscription). Terraform simply continues from where it
+# stopped, so these errors are retried automatically instead of failing the whole run.
+TRANSIENT_RETRIES = 2
+TRANSIENT_WAIT_SECONDS = 20
+_TRANSIENT = ("error retrieving iam policy", "error 404: resource not found", "notfound", "error 409: there were concurrent",
+              "error 503", "error 429", "temporarily unavailable", "try again", "context deadline exceeded",
+              "connection reset", "eventual consistency")
+
+
+def _is_transient(text: str) -> bool:
+    low = text.lower()
+    return "alreadyexists" not in low and "already exists" not in low and any(t in low for t in _TRANSIENT)
+
+
 def apply_plan(run_id: str) -> dict:
     """Apply the saved, human-approved plan to the sandbox project. Refuses if not approved.
 
@@ -242,6 +258,16 @@ def apply_plan(run_id: str) -> dict:
                     "reason": "The saved plan was stale and the new plan is not within what you approved: " + problem
                               + " Create the plan again and approve it again."}
         result = run_tf(["apply", "-input=false", "-no-color", "tfplan"], run_dir, timeout=1800)
+    retries = 0
+    while result.returncode != 0 and retries < TRANSIENT_RETRIES and _is_transient(result.stdout + result.stderr):
+        retries += 1
+        time.sleep(TRANSIENT_WAIT_SECONDS)
+        again, problem = _replan_within_approval(run_dir, summary)
+        if problem:
+            break
+        replanned = again
+        audit.record("apply_retry", run_id, project=summary["project"], attempt=retries)
+        result = run_tf(["apply", "-input=false", "-no-color", "tfplan"], run_dir, timeout=1800)
     if result.returncode != 0:
         audit.record("apply_failed", run_id, project=summary["project"])
         _mark_partial(run_dir, run_id, "apply failed")
@@ -260,7 +286,9 @@ def apply_plan(run_id: str) -> dict:
                  replanned=bool(replanned))
     out = {"status": "applied", "project": summary["project"], "resources": summary["resources"]["total"],
            "output": _tail(result, 1500), "reminder": f"destroy when finished: python -m scripts.teardown {run_id}"}
-    if replanned:
+    if retries:
+        out["note"] = f"Google was briefly out of sync after creating a resource, so the deploy was retried {retries} time(s) and then succeeded."
+    elif replanned:
         out["note"] = (f"The saved plan was stale, so it was planned again inside the approved scope: "
                        f"{replanned['to_create']} to create, {replanned['already_done']} already existed or were done.")
     return out

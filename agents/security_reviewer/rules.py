@@ -262,7 +262,7 @@ def rule_cmek(resources):
 _LABELLED = ("google_storage_bucket", "google_cloud_run_v2_service", "google_secret_manager_secret",
              "google_pubsub_topic", "google_bigquery_dataset", "google_compute_instance",
              "google_artifact_registry_repository", "google_cloud_run_v2_job", "google_pubsub_subscription",
-             "google_bigquery_table", "google_dns_managed_zone")
+             "google_bigquery_table", "google_dns_managed_zone", "google_workflows_workflow")
 
 
 def rule_labels(resources):
@@ -341,9 +341,25 @@ def rule_dns_private(resources):
             if str(attr(r.body, "visibility", "public")).lower() != "private"]
 
 
+def rule_runs_as_own_sa(resources):
+    out = []
+    for r in _of(resources, "google_workflows_workflow") + _of(resources, "google_eventarc_trigger"):
+        if not attr(r.body, "service_account"):
+            out.append(Finding("RUNS-AS-DEFAULT-SA", "WARN", r.addr, "No service_account set, so it runs as a default identity.",
+                               "Create a dedicated service account with only the roles it needs and set service_account."))
+    return out
+
+
+def rule_firestore(resources):
+    return [Finding("FIRESTORE-DESTROY", "FAIL", r.addr, 'deletion_policy is not "DELETE", so teardown leaves the database behind.',
+                    'Set deletion_policy = "DELETE" and delete_protection_state = "DELETE_PROTECTION_DISABLED".')
+            for r in _of(resources, "google_firestore_database") if str(attr(r.body, "deletion_policy", "ABANDON")) != "DELETE"]
+
+
 RULES: list[Rule] = [rule_gcp_only, rule_sql_private, rule_sql_peering, rule_open_cidr, rule_public_iam, rule_primitive_roles,
                      rule_sa_key, rule_bucket, rule_hardcoded_secret, rule_run_ingress, rule_cmek, rule_labels,
-                     rule_hardcoded_project, rule_gke, rule_vm, rule_external_address, rule_dns_private]
+                     rule_hardcoded_project, rule_gke, rule_vm, rule_external_address, rule_dns_private,
+                     rule_runs_as_own_sa, rule_firestore]
 
 
 def review_directory(directory: Path) -> dict:

@@ -27,9 +27,18 @@ free_types:
   - google_secret_manager_secret_iam_member
   - google_kms_key_ring
   - google_kms_crypto_key_iam_member
+  - google_logging_project_sink
+  - google_logging_metric
+  - google_monitoring_notification_channel
   - random_password
   - random_id
 resources:
+  google_workflows_workflow: {low: 0, high: 1, note: "pay per step; the first 5,000 internal steps a month are free"}
+  google_cloud_tasks_queue: {low: 0, high: 1, note: "first 1 million operations a month are free"}
+  google_eventarc_trigger: {low: 0, high: 1, note: "events are billed by the source and destination service"}
+  google_monitoring_alert_policy: {low: 0, high: 2, note: "free for the first few policies, then per condition"}
+  google_firestore_database: {low: 0, high: 5, note: "free quota then per read, write and GB stored"}
+  google_compute_security_policy: {low: 5, high: 10, always_on: true, note: "Cloud Armor policy plus rules, requests billed extra"}
   google_sql_database_instance: {low: 8, high: 70, always_on: true, note: "depends heavily on tier and HA"}
   google_vpc_access_connector: {low: 10, high: 30, always_on: true, note: "runs minimum instances 24/7"}
   google_compute_router_nat: {low: 30, high: 50, always_on: true, note: "per-gateway charge plus data processing"}

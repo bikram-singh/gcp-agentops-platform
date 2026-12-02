@@ -10,9 +10,12 @@ Each type has a security rule, a sandbox-destroy rule where needed, and a cost e
 | Containers | GKE cluster and node pool, Cloud Run service and job, Cloud Scheduler | GKE nodes must be private, Workload Identity, Cloud Run internal ingress, deletion protection off |
 | Data | Cloud SQL, Cloud Storage, BigQuery dataset and table, Artifact Registry | SQL private IP only, bucket UBLA and public access prevention, deletion protection off on tables |
 | Messaging | Pub/Sub topic and subscription | Roles for service accounts only |
+| Orchestration | Workflows, Cloud Tasks queue, Eventarc trigger | Workflows and Eventarc should use their own service account |
+| Observability | Logging sink and metric, monitoring alert policy and notification channel | Free or near-free |
+| Database and edge | Firestore database, Cloud Armor security policy | Firestore needs `deletion_policy = "DELETE"` |
 | Security | Secret Manager, KMS, service accounts, project IAM | No keys, no primitive roles, no allUsers |
 
-Not deployable (written and reviewed, refused at plan time): load balancers and forwarding rules, Cloud Functions, Spanner,
+Not deployable (written and reviewed, refused at plan time): public load balancers and forwarding rules (a public endpoint and a managed certificate need a real domain), Cloud Functions, Spanner,
 Memorystore, Dataflow, Composer and anything else not in the table. To add a type: add it to `ALLOWED_TYPES` in
 `agents/deployer/guard.py`, add a price or free entry in `policies/cost_assumptions.yaml`, add a security rule if it can be misused,
 and add a test. A test fails if an allowed type has no price entry.
