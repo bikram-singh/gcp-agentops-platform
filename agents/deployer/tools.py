@@ -84,6 +84,8 @@ def plan_terraform(run_id: str) -> dict:
         return refusal
     project = sandbox_project()
 
+    # A new plan replaces the old one, so an earlier approval (of a different plan) must not linger.
+    (run_dir / "APPROVAL.json").unlink(missing_ok=True)
     review = review_directory(run_dir)
     if review["verdict"] != "PASS":
         fails = [f"{f['rule']}: {f['resource']}: {f['message']}" for f in review["findings"] if f["severity"] == "FAIL"]

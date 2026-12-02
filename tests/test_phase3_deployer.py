@@ -255,3 +255,12 @@ def test_failed_apply_marks_run_partial_and_can_be_destroyed(run, monkeypatch):
     monkeypatch.setattr(td, "run_tf", lambda *a, **k: subprocess.CompletedProcess(a, 0, "destroyed", ""))
     assert td.destroy_run("r1")["status"] == "destroyed"
     assert (d / "DESTROYED.json").exists() and not (d / "APPLY_FAILED.json").exists()
+
+
+def test_new_plan_clears_old_approval(run):
+    d, calls = run
+    dep.plan_terraform("r1")
+    approval.write_approval(d)
+    assert (d / "APPROVAL.json").exists()
+    dep.plan_terraform("r1")
+    assert not (d / "APPROVAL.json").exists()
