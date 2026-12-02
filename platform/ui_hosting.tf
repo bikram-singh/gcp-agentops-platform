@@ -11,7 +11,7 @@ locals {
 }
 
 resource "google_project_service" "ui_apis" {
-  for_each           = toset(["compute.googleapis.com", "iap.googleapis.com", "storage.googleapis.com"])
+  for_each           = toset(["compute.googleapis.com", "iap.googleapis.com", "storage.googleapis.com", "cloudbilling.googleapis.com"])
   project            = var.project_id
   service            = each.key
   disable_on_destroy = false

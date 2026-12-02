@@ -1,4 +1,5 @@
 """FinOps tool: indicative monthly cost from the generated Terraform. Read-only."""
+import os
 import re
 from pathlib import Path
 
@@ -6,6 +7,8 @@ import yaml
 
 from agents.common import config
 from agents.security_reviewer.rules import attr, blocks, load_resources
+
+from . import pricing
 
 ASSUMPTIONS = Path(__file__).resolve().parents[2] / "policies" / "cost_assumptions.yaml"
 _RUN_ID = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")
@@ -51,7 +54,14 @@ def estimate_cost(run_id: str) -> dict:
                 note = f"tier {tier}"
             elif tier:
                 note = f"tier {tier} (not in assumptions table, using generic range)"
-        items.append({"resource": r.addr, "low": low, "high": high, "note": note})
+        source = "estimate"
+        live = spec.get("live")
+        if live and os.getenv("AGENTOPS_LIVE_PRICING", "true").lower() != "false":
+            found = pricing.live_price(live, os.getenv("AGENTOPS_REGION", "asia-south1"))
+            if found:
+                low, high, note = pricing.monthly_range(live, found)
+                source = "live"
+        items.append({"resource": r.addr, "low": low, "high": high, "note": note, "source": source})
         total_low += low
         total_high += high
         if spec.get("always_on"):
@@ -69,5 +79,6 @@ def estimate_cost(run_id: str) -> dict:
         "always_on": always_on,
         "suggestions": sorted(set(suggestions)),
         "parse_errors": errors,
+        "live_priced": sum(1 for i in items if i["source"] == "live"),
         "disclaimer": assumptions["disclaimer"],
     }

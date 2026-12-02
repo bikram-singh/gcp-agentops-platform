@@ -39,7 +39,8 @@ resources:
   google_cloud_run_v2_service: {low: 0, high: 15, always_on: false, note: "scales to zero; cost depends on traffic and min instances"}
   google_secret_manager_secret: {low: 0, high: 1, always_on: false, note: "per active version and access"}
   google_kms_crypto_key: {low: 0, high: 2, always_on: false, note: "per key version plus operations"}
-  google_storage_bucket: {low: 0, high: 5, always_on: false, note: "depends on data stored"}
+  google_storage_bucket: {low: 0, high: 5, always_on: false, note: "depends on data stored",
+    live: {service: "Cloud Storage", sku: "^Standard Storage", qty_low: 0, qty_high: 100}}
   google_pubsub_topic: {low: 0, high: 5, always_on: false, note: "depends on message volume"}
   google_bigquery_dataset: {low: 0, high: 10, always_on: false, note: "depends on storage and queries"}
   google_artifact_registry_repository: {low: 0, high: 5, always_on: false, note: "depends on stored image size"}
@@ -47,7 +48,8 @@ resources:
   google_pubsub_subscription: {low: 0, high: 5, always_on: false, note: "depends on message volume and retention"}
   google_bigquery_table: {low: 0, high: 10, always_on: false, note: "depends on storage and queries"}
   google_cloud_scheduler_job: {low: 0, high: 1, always_on: false, note: "first jobs are free"}
-  google_dns_managed_zone: {low: 0.2, high: 1, always_on: true, note: "per zone per month plus queries"}
+  google_dns_managed_zone: {low: 0.2, high: 1, always_on: true, note: "per zone per month plus queries",
+    live: {service: "Cloud DNS", sku: "Managed ?Zone", qty_low: 1, qty_high: 1}}
   google_compute_instance: {low: 5, high: 100, always_on: true, note: "depends on machine type"}
 sql_tier_ranges:
   db-f1-micro: [7, 12]
