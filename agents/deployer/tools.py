@@ -33,6 +33,30 @@ def max_monthly_usd() -> float:
         return 100.0
 
 
+def max_live_runs() -> int:
+    try:
+        return max(1, int(os.getenv("AGENTOPS_MAX_LIVE_RUNS", "3")))
+    except ValueError:
+        return 3
+
+
+def live_runs() -> list[str]:
+    """Runs that have resources in the sandbox right now (deployed, or a deploy that failed part-way)."""
+    base = Path(config.OUTPUT_DIR)
+    if not base.is_dir():
+        return []
+    return sorted(d.name for d in base.iterdir()
+                  if d.is_dir() and ((d / "APPLIED.json").exists() or (d / "APPLY_FAILED.json").exists()))
+
+
+def live_cap_reason(run_id: str) -> str | None:
+    live = [r for r in live_runs() if r != run_id]
+    if len(live) >= max_live_runs():
+        return (f"{len(live)} runs are already deployed in the sandbox (limit {max_live_runs()}): {', '.join(live)}. "
+                "Delete one in the Delete resources tab first.")
+    return None
+
+
 def run_tf(args: list[str], cwd: Path, timeout: int = 900) -> subprocess.CompletedProcess:
     env = {**os.environ, "TF_IN_AUTOMATION": "1", "TF_INPUT": "0", **hosting.tf_env(cwd)}
     # Never let the platform project (from .env / gcloud) leak in as the provider's default project.
@@ -194,6 +218,10 @@ def apply_plan(run_id: str) -> dict:
     summary = json.loads((run_dir / "plan_summary.json").read_text(encoding="utf-8"))
     if summary["project"] != sandbox_project():
         return {"status": "refused", "reason": "sandbox project changed since planning; plan again"}
+    over = live_cap_reason(run_id)
+    if over:
+        audit.record("apply_refused", run_id, reason="live run limit")
+        return {"status": "refused", "reason": over}
     try:
         result = run_tf(["apply", "-input=false", "-no-color", "tfplan"], run_dir, timeout=1800)
     except FileNotFoundError:

@@ -137,6 +137,9 @@ PAGE = r"""<!doctype html>
  .tile .v{font-size:1.1rem;font-weight:700;color:var(--navy);overflow-wrap:anywhere}
  .tile .v.ok{color:var(--ok)}.tile .v.bad{color:var(--bad)}
  .mono{font-family:var(--mono)}
+ .livebanner{border-radius:10px;padding:.6rem .9rem;margin:.6rem 0;font-size:.9rem;border:1px solid #f0b4b4;background:#fdeeee;color:#9b1c1c}
+ .livebanner.ok{border-color:#cfe3d4;background:#eef8f0;color:#25643a}
+ .over{color:#b42318;font-weight:600}
  .req{color:var(--muted);font-size:.8rem;margin-top:.15rem;max-width:34rem}
  .items{font-family:var(--mono);font-size:.74rem;color:var(--muted);line-height:1.55;margin-top:.35rem}
  .items b{color:var(--text);font-weight:600}
@@ -163,7 +166,8 @@ PAGE = r"""<!doctype html>
  <div class="box" style="--c:#0f8a8a"><div class="t">Deploy</div><div class="r" id="ch_deploy"></div></div>
 </div>
 <div id="modebanner"></div>
-<div class="tabs"><button id="tabD" class="tab on">Design</button><button id="tabY" class="tab">Deploy</button><button id="tabX" class="tab">Delete resources <span id="tdcount"></span></button></div>
+<div id="livebanner" class="livebanner" style="display:none"></div>
+<div class="tabs"><button id="tabD" class="tab on">Design</button><button id="tabY" class="tab">Deploy</button><button id="tabX" class="tab">Delete resources <span id="tdcount"></span></button><button id="tabA" class="tab">Audit</button></div>
 <div id="pane1">
 <div class="card" id="work"></div>
 <div id="out"></div>
@@ -182,6 +186,14 @@ PAGE = r"""<!doctype html>
 </div>
 <div id="out2"></div>
 </div>
+<div id="pane3" style="display:none">
+<div class="card">
+<h2>Audit trail</h2>
+<p class="note" style="margin:.1rem 0 0">Every design, plan, approval, deploy and delete, with who did it. Newest first. The same rows are stored in BigQuery.</p>
+<div class="bar"><button id="auditrefresh" class="">Refresh</button><span id="auditstatus" class="note"></span></div>
+<table><thead><tr><th>Time</th><th>Who</th><th>Action</th><th>Run</th><th>Details</th></tr></thead><tbody id="auditrows"></tbody></table>
+</div>
+</div>
 <script>
 const H={'Content-Type':'application/json','X-AgentOps-Action':'1'};
 const $=id=>document.getElementById(id);
@@ -199,6 +211,32 @@ const S={tab:'design',run:null,runs:[],job:null,steps:[],base:[],text:'',err:'',
 function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e;}
 function btn(txt,cls,fn){const b=el('button',cls,txt);b.onclick=fn;return b;}
 function cell(t){const td=document.createElement('td');if(t instanceof Node)td.append(t);else td.textContent=t==null?'':t;return td;}
+let LIMITS={max_live:3,warn_hours:1};
+function mins(run){return run&&run.live_since?Math.max(0,Math.floor((Date.now()-Date.parse(run.live_since))/60000)):null;}
+function dur(m){return m<60?m+' min':Math.floor(m/60)+' h '+(m%60)+' min';}
+function overdue(run){const m=mins(run);return m!==null&&m>=LIMITS.warn_hours*60;}
+function ageEl(run){const m=mins(run);if(m===null)return null;
+  return el('div',overdue(run)?'req over':'req','Running for '+dur(m)+(overdue(run)?'. Over the '+LIMITS.warn_hours+' hour limit, delete it now.':'.'));}
+function renderBanner(){
+  const live=S.runs.filter(r=>r.status==='applied'||r.status==='partial'),late=live.filter(overdue),b=$('livebanner');
+  if(!actions||!live.length){b.style.display='none';return;}
+  b.style.display='block';
+  b.className='livebanner'+(late.length?'':' ok');
+  b.textContent=late.length?('Delete now: '+late.map(r=>r.run_id).join(', ')+' has been running for more than '+LIMITS.warn_hours+' hour(s). It uses your free-tier credit. Open the Delete resources tab.')
+    :('Live in the sandbox: '+live.length+' of '+LIMITS.max_live+' allowed. Delete each run when you finish testing (limit '+LIMITS.warn_hours+' hour).');
+}
+async function loadAudit(){
+  const st=$('auditstatus'),tb=$('auditrows');st.textContent='Loading...';
+  try{const r=await fetch('/api/audit?limit=200',{headers:H});if(!r.ok)throw new Error('Could not load the audit trail');
+    const rows=(await r.json()).rows;tb.textContent='';
+    for(const x of rows){const tr=document.createElement('tr');const d=x.details||{};
+      const bits=[];for(const k of Object.keys(d)){if(['project','resources','total','guard_passed','reason','replanned','outcome'].includes(k))bits.push(k+': '+(Array.isArray(d[k])?d[k].join('; '):d[k]));}
+      tr.append(cell(new Date(x.ts).toLocaleString()),cell(x.actor||''),cell(String(x.event||'').replace(/_/g,' ')),cell(x.run_id||''),cell(bits.join(', ')));
+      tb.append(tr);}
+    st.textContent=rows.length?rows.length+' entries':'No entries yet.';
+  }catch(e){st.textContent=e.message;}
+}
+$('auditrefresh').onclick=loadAudit;
 function itemsEl(run){
   const d=el('div','items');
   for(const i of (run&&run.items)||[]){const l=el('div');l.append(el('b',null,String(i.type||'').replace(/^google_/,'')),document.createTextNode('  '+(i.name||'')));d.append(l);}
@@ -207,16 +245,18 @@ function itemsEl(run){
 function runCell(run,withItems){
   const d=el('div');d.append(el('div','mono',run.run_id));
   if(run.request)d.append(el('div','req',run.request));
+  if(withItems&&ageEl(run))d.append(ageEl(run));
   if(withItems&&run.items&&run.items.length)d.append(itemsEl(run));
   return d;
 }
 function costText(run){return run&&run.cost?('USD '+run.cost.low+'-'+run.cost.high+' (cap '+run.cost.cap+')'):'';}
-function showTab(n,noRender){S.tab=n;$('pane1').style.display=n==='delete'?'none':'block';$('pane2').style.display=n==='delete'?'block':'none';
-  $('tabD').className='tab'+(n==='design'?' on':'');$('tabY').className='tab'+(n==='deploy'?' on':'');$('tabX').className='tab'+(n==='delete'?' on':'');if(!noRender)render();}
-$('tabD').onclick=()=>showTab('design');$('tabY').onclick=()=>showTab('deploy');$('tabX').onclick=()=>showTab('delete');
+function showTab(n,noRender){S.tab=n;$('pane1').style.display=(n==='delete'||n==='audit')?'none':'block';$('pane2').style.display=n==='delete'?'block':'none';$('pane3').style.display=n==='audit'?'block':'none';
+  $('tabD').className='tab'+(n==='design'?' on':'');$('tabY').className='tab'+(n==='deploy'?' on':'');$('tabX').className='tab'+(n==='delete'?' on':'');$('tabA').className='tab'+(n==='audit'?' on':'');
+  if(n==='audit')loadAudit();if(!noRender)render();}
+$('tabD').onclick=()=>showTab('design');$('tabY').onclick=()=>showTab('deploy');$('tabX').onclick=()=>showTab('delete');$('tabA').onclick=()=>showTab('audit');
 const DEPLOY_VIEWS=['planned','approved','deploying','applied','partial','deleting','destroyed'];
 function tabOf(v){return DEPLOY_VIEWS.indexOf(v)>=0?'deploy':'design';}
-function autoTab(){if(S.tab==='delete')return;showTab(tabOf(view()),true);}
+function autoTab(){if(S.tab==='delete'||S.tab==='audit')return;showTab(tabOf(view()),true);}
 
 function designState(steps,finished){
   let a='todo',t='todo',sc='todo',f='todo';
@@ -360,6 +400,7 @@ function panel(){
     t.append(tile('Status','Deployed','ok'),tile('Resources',r.resources),tile('Health',/Status:\W*Healthy/i.test(ob)?'Healthy':(ob?'See details':'Not shown')),tile('Drift',/Drift Detected:\W*(None|false)/i.test(ob)?'None':(ob?'See details':'Not shown')));
     box.append(t,el('p','note','Running in GCP. Delete it when you are done testing.'));
     if(r.request)box.append(el('p','req','Request: '+r.request));
+    if(ageEl(r))box.append(ageEl(r));
     if(r.items&&r.items.length)box.append(itemsEl(r));
     box.append(details());
     const bar=el('div','bar');
@@ -415,7 +456,7 @@ function renderRuns(){
   if(!deployed){const tr=document.createElement('tr');tr.append(cell('Nothing is deployed right now, so there is nothing to delete.'),cell(''),cell(''),cell(''));tdb.append(tr);}
   $('tdcount').textContent=deployed?'('+deployed+')':'';
 }
-function render(){renderChips();panel();renderRuns();}
+function render(){renderChips();panel();renderRuns();renderBanner();}
 
 async function post(path,body){
   const r=await fetch(path,{method:'POST',headers:H,body:JSON.stringify(body||{})});
@@ -510,16 +551,17 @@ async function del2(id,confirm){
   await loadRuns();render();
 }
 (async()=>{
-  const m=await (await fetch('/api/mode')).json();actions=m.actions;
+  const m=await (await fetch('/api/mode')).json();actions=m.actions;LIMITS={max_live:m.max_live||3,warn_hours:m.warn_hours||1};
   if(actions){$('runsbox').style.display='block';await loadRuns();
     const h=(location.hash.match(/run=([\w-]+)/)||[])[1];
     const hr=h&&S.runs.find(x=>x.run_id===h);
     // Reopen the run in the address only if it is the newest or still deployed; an older run would be a dead end.
     if(hr&&(hr.status==='applied'||hr.status==='partial'||S.runs[0].run_id===h)){S.run=hr;autoTab();}
     else if(h)history.replaceState(null,'',location.pathname);}
-  else{$('phasebar').style.display='none';$('tabY').style.display='none';$('tabX').style.display='none';
+  else{$('phasebar').style.display='none';$('tabY').style.display='none';$('tabX').style.display='none';$('tabA').style.display='none';
     const b=$('modebanner');b.className='banner';b.textContent='Design-only mode: designs, reviews and costs. To deploy, run this UI on your machine with AGENTOPS_UI_ACTIONS=true.';}
   render();
+  setInterval(()=>{if(actions)renderBanner();},60000);
 })();
 </script></div></body></html>"""
 

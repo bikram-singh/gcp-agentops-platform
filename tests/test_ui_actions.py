@@ -167,3 +167,32 @@ def test_runs_list_shows_what_each_run_created(local):
     assert run["request"] == "A private bucket for logs"
     assert run["items"] == [{"type": "google_storage_bucket", "name": "my-logs"},
                             {"type": "google_service_account", "name": "writer"}]
+
+
+def test_audit_endpoint_and_live_since(local):
+    client, base = local
+    rows = [{"ts": "2026-01-01T00:00:00+00:00", "event": "planned", "run_id": "x", "actor": "a@b.c",
+             "details": json.dumps({"total": 3})},
+            {"ts": "2026-01-01T01:00:00+00:00", "event": "applied", "run_id": "x", "actor": "a@b.c", "details": "{}"}]
+    (base / "audit.jsonl").write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+    got = client.get("/api/audit", headers=H).json()["rows"]
+    assert [r["event"] for r in got] == ["applied", "planned"] and got[1]["details"] == {"total": 3}
+    d = _planned_run(base, "live")
+    (d / "APPLIED.json").write_text(json.dumps({"applied_at": "2026-01-01T00:00:00+00:00"}))
+    run = [r for r in client.get("/api/runs", headers=H).json()["runs"] if r["run_id"] == "live"][0]
+    assert run["live_since"] == "2026-01-01T00:00:00+00:00"
+    m = client.get("/api/mode").json()
+    assert m["max_live"] == 3 and m["warn_hours"] == 1
+
+
+def test_deploy_endpoint_refuses_when_limit_reached(local, monkeypatch):
+    client, base = local
+    monkeypatch.setenv("AGENTOPS_MAX_LIVE_RUNS", "1")
+    other = base / "busy"
+    other.mkdir()
+    (other / "APPLIED.json").write_text("{}")
+    d = _planned_run(base, "next")
+    from agents.deployer.approval import write_approval
+    assert write_approval(d)[0]
+    r = client.post("/api/actions/next/deploy", headers=H)
+    assert r.status_code == 409 and "limit 1" in r.json()["detail"]

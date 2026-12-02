@@ -28,6 +28,7 @@ from pydantic import BaseModel, Field
 from agents.common import audit, config, hosting
 from agents.deployer.approval import check_approval, load_summary, write_approval
 from agents.deployer.teardown import destroy_run
+from agents.deployer.tools import live_cap_reason, max_live_runs
 
 router = APIRouter()
 _RUN_ID = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")
@@ -102,7 +103,15 @@ def list_runs() -> list[dict]:
                 req = d / "REQUEST.txt"
                 items = [{"type": c.get("type"), "name": c.get("name") or str(c.get("address", "")).split(".", 1)[-1]}
                          for c in (s.get("resources") or {}).get("changes", [])]
-                out.append({"run_id": d.name, "request": req.read_text(encoding="utf-8") if req.exists() else "",
+                since = None
+                for marker, key in (("APPLIED.json", "applied_at"), ("APPLY_FAILED.json", "at")):
+                    if (d / marker).exists() and not (d / "DESTROYED.json").exists():
+                        try:
+                            since = json.loads((d / marker).read_text(encoding="utf-8")).get(key)
+                        except ValueError:
+                            pass
+                        break
+                out.append({"run_id": d.name, "live_since": since, "request": req.read_text(encoding="utf-8") if req.exists() else "",
                             "items": items, "status": run_status(d), "project": s.get("project"),
                             "resources": (s.get("resources") or {}).get("total"), "by_type": (s.get("resources") or {}).get("by_type"),
                             "cost": s.get("cost"),
@@ -165,7 +174,36 @@ def mode(request: Request) -> dict:
         token = request.headers.get("x-goog-iap-jwt-assertion", "")
         who = hosting.verify_iap_jwt(token, audience)[0] if token else None
     return {"actions": actions_enabled(), "sandbox": os.getenv("AGENTOPS_SANDBOX_PROJECT", "gcp-agentops-sandbox"),
-            "hosted": bool(audience), "user": who}
+            "hosted": bool(audience), "user": who, "max_live": max_live_runs(), "warn_hours": warn_hours()}
+
+
+def warn_hours() -> float:
+    try:
+        return float(os.getenv("AGENTOPS_WARN_HOURS", "1"))
+    except ValueError:
+        return 1.0
+
+
+@router.get("/api/audit")
+def audit_log(request: Request, limit: int = 100) -> dict:
+    """Newest first. Read from the local audit trail (the same rows are also written to BigQuery)."""
+    _guard(request)
+    path = Path(config.OUTPUT_DIR) / "audit.jsonl"
+    rows: list[dict] = []
+    if path.exists():
+        for line in path.read_text(encoding="utf-8").splitlines()[-max(1, min(limit, 500)):]:
+            try:
+                row = json.loads(line)
+            except ValueError:
+                continue
+            try:
+                details = json.loads(row.get("details") or "{}")
+            except ValueError:
+                details = {}
+            rows.append({"ts": row.get("ts"), "event": row.get("event"), "run_id": row.get("run_id"),
+                         "actor": row.get("actor"), "details": details})
+    rows.reverse()
+    return {"rows": rows}
 
 
 @router.get("/api/runs")
@@ -256,6 +294,9 @@ def deploy(run_id: str, request: Request) -> dict:
     d = _run_dir(run_id)
     if run_status(d) != "approved":
         raise HTTPException(409, f"Run is '{run_status(d)}', not approved.")
+    over = live_cap_reason(run_id)
+    if over:
+        raise HTTPException(409, over)
     from agents.orchestrator.deploy import deploy_agent
 
     return {"job_id": _start_job("deploy", f"Deploy and verify {run_id}",

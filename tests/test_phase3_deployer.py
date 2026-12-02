@@ -264,3 +264,17 @@ def test_new_plan_clears_old_approval(run):
     assert (d / "APPROVAL.json").exists()
     dep.plan_terraform("r1")
     assert not (d / "APPROVAL.json").exists()
+
+
+def test_live_run_limit_blocks_the_next_deploy(run, monkeypatch):
+    d, calls = run
+    monkeypatch.setenv("AGENTOPS_MAX_LIVE_RUNS", "2")
+    for name in ("a", "b"):
+        (d.parent / name).mkdir()
+        (d.parent / name / "APPLIED.json").write_text("{}")
+    dep.plan_terraform("r1")
+    approval.write_approval(d)
+    r = dep.apply_plan("r1")
+    assert r["status"] == "refused" and "limit 2" in r["reason"] and "apply" not in calls
+    (d.parent / "b" / "APPLIED.json").unlink()
+    assert dep.apply_plan("r1")["status"] == "applied"
