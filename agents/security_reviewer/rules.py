@@ -351,10 +351,15 @@ def review_directory(directory: Path) -> dict:
     findings: list[Finding] = list(check_docs(load_docs(directory)))
     for rule in RULES:
         findings.extend(rule(resources))
+    from . import checkov  # local import: optional tool
+
+    ck = checkov.run_checkov(directory)
+    findings.extend(Finding(**f) for f in ck["findings"])
     fails = [f for f in findings if f.severity == "FAIL"]
     warns = [f for f in findings if f.severity == "WARN"]
     verdict = "FIX" if (fails or errors) else "PASS"
     return {
+        "checkov": {k: ck.get(k) for k in ("available", "passed", "failed", "version", "error")},
         "verdict": verdict,
         "resources_checked": len(resources),
         "parse_errors": errors,

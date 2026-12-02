@@ -6,6 +6,8 @@ WORKDIR /app
 COPY --from=tf /bin/terraform /usr/local/bin/terraform
 COPY requirements.txt .
 RUN pip install -r requirements.txt fastapi "uvicorn[standard]"
+# Checkov (free, open source) in its own virtualenv so its dependencies never clash with the agents' packages.
+RUN python -m venv /opt/checkov && /opt/checkov/bin/pip install checkov
 COPY agents ./agents
 COPY policies ./policies
 COPY ui ./ui

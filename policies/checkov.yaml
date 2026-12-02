@@ -1,0 +1,10 @@
+# How Checkov (https://github.com/bridgecrewio/checkov, Apache-2.0, free, runs offline) findings are used.
+# Every Checkov finding is reported. Only the ids under `block` stop a design (like our own FAIL rules);
+# the rest are warnings. `skip` removes a check completely (for example one that does not suit a short-lived sandbox).
+block:
+  - CKV_GCP_2    # firewall allows unrestricted SSH
+  - CKV_GCP_3    # firewall allows unrestricted RDP
+  - CKV_GCP_11   # Cloud SQL open to the world
+  - CKV_GCP_28   # Cloud Storage bucket public
+  - CKV_GCP_60   # Cloud SQL has a public IP
+skip: []

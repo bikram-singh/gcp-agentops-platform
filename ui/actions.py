@@ -20,13 +20,15 @@ import os
 import re
 import threading
 import uuid
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from agents.common import audit, config, hosting
+from agents.common import audit, config, hosting, usage
 from agents.deployer.approval import check_approval, load_summary, write_approval
+from agents.deployer import reaper
 from agents.deployer.teardown import destroy_run
 from agents.deployer.tools import live_cap_reason, max_live_runs
 
@@ -111,7 +113,13 @@ def list_runs() -> list[dict]:
                         except ValueError:
                             pass
                         break
-                out.append({"run_id": d.name, "live_since": since, "request": req.read_text(encoding="utf-8") if req.exists() else "",
+                try:
+                    used = json.loads((d / "USAGE.json").read_text(encoding="utf-8")) if (d / "USAGE.json").exists() else None
+                except ValueError:
+                    used = None
+                due = reaper.deadline(d)
+                out.append({"run_id": d.name, "live_since": since, "deadline": due.isoformat() if due else None, "usage": used,
+                            "extensions": reaper.extensions(d), "request": req.read_text(encoding="utf-8") if req.exists() else "",
                             "items": items, "status": run_status(d), "project": s.get("project"),
                             "resources": (s.get("resources") or {}).get("total"), "by_type": (s.get("resources") or {}).get("by_type"),
                             "cost": s.get("cost"),
@@ -151,7 +159,10 @@ async def _stream(agent, text: str, job: dict) -> None:
     await sessions.create_session(app_name=app_name, user_id="ui", session_id=sid)
     runner = Runner(agent=agent, app_name=app_name, session_service=sessions)
     msg = types.Content(role="user", parts=[types.Part(text=text)])
+    meter = usage.Meter(config.MODEL)
     async for event in runner.run_async(user_id="ui", session_id=sid, new_message=msg):
+        meter.add(event)
+        job["usage"] = meter.summary()
         if event.content and event.content.parts:
             t = "".join(p.text or "" for p in event.content.parts).strip()
             if t:
@@ -174,7 +185,9 @@ def mode(request: Request) -> dict:
         token = request.headers.get("x-goog-iap-jwt-assertion", "")
         who = hosting.verify_iap_jwt(token, audience)[0] if token else None
     return {"actions": actions_enabled(), "sandbox": os.getenv("AGENTOPS_SANDBOX_PROJECT", "gcp-agentops-sandbox"),
-            "hosted": bool(audience), "user": who, "max_live": max_live_runs(), "warn_hours": warn_hours()}
+            "hosted": bool(audience), "user": who, "max_live": max_live_runs(), "warn_hours": warn_hours(),
+            "auto_delete_hours": reaper.auto_delete_hours(), "max_extensions": reaper.max_extensions(),
+            "extend_hours": reaper.extend_hours(), "daily_designs": daily_design_limit()}
 
 
 def warn_hours() -> float:
@@ -220,6 +233,42 @@ def job(job_id: str, request: Request) -> dict:
     return _JOBS[job_id]
 
 
+def _save_usage(run_dir: Path, kind: str, u: dict) -> None:
+    if not u:
+        return
+    path = run_dir / "USAGE.json"
+    try:
+        data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    except ValueError:
+        data = {}
+    data[kind] = u
+    path.write_text(json.dumps(data), encoding="utf-8")
+
+
+def daily_design_limit() -> int:
+    try:
+        return int(os.getenv("AGENTOPS_DAILY_DESIGNS", "20"))
+    except ValueError:
+        return 20
+
+
+def designs_today(who: str) -> int:
+    """Designs this user made in the last 24 hours, from the audit trail."""
+    path = Path(config.OUTPUT_DIR) / "audit.jsonl"
+    if not path.exists():
+        return 0
+    cutoff = datetime.now(timezone.utc) - timedelta(hours=24)
+    n = 0
+    for line in path.read_text(encoding="utf-8").splitlines():
+        try:
+            row = json.loads(line)
+            if row.get("event") == "designed" and row.get("actor") == who and datetime.fromisoformat(row["ts"]) >= cutoff:
+                n += 1
+        except (ValueError, KeyError):
+            continue
+    return n
+
+
 def _design_work(request_text: str):
     def work(j: dict) -> None:
         from agents.orchestrator.design import build_design_agent
@@ -234,7 +283,10 @@ def _design_work(request_text: str):
                 best = max(new, key=lambda p: p.stat().st_mtime)
                 j["run_id"] = best.name
                 (best / "REQUEST.txt").write_text(request_text.strip()[:600], encoding="utf-8")
-                audit.record("designed", best.name, request=request_text.strip()[:200])
+                u = j.get("usage") or {}
+                _save_usage(best, "design", u)
+                audit.record("designed", best.name, request=request_text.strip()[:200],
+                             tokens=u.get("total_tokens"), usd=u.get("usd"), model=u.get("model"))
 
     return work
 
@@ -242,6 +294,9 @@ def _design_work(request_text: str):
 @router.post("/api/actions/design")
 def design(body: DesignBody, request: Request) -> dict:
     who = _guard(request)
+    limit = daily_design_limit()
+    if limit > 0 and designs_today(who) >= limit:
+        raise HTTPException(429, f"Daily limit reached: {limit} designs in 24 hours per person. Try again tomorrow.")
     return {"job_id": _start_job("design", "Design", _design_work(body.request), who)}
 
 
@@ -300,8 +355,24 @@ def deploy(run_id: str, request: Request) -> dict:
         raise HTTPException(409, over)
     from agents.orchestrator.deploy import deploy_agent
 
-    return {"job_id": _start_job("deploy", f"Deploy and verify {run_id}",
-                                 lambda j: asyncio.run(_stream(deploy_agent, f"Deploy run_id {run_id}", j)), who)}
+    def work(j: dict) -> None:
+        asyncio.run(_stream(deploy_agent, f"Deploy run_id {run_id}", j))
+        u = j.get("usage") or {}
+        _save_usage(d, "deploy", u)
+        audit.record("agent_usage", run_id, step="deploy", tokens=u.get("total_tokens"), usd=u.get("usd"))
+
+    return {"job_id": _start_job("deploy", f"Deploy and verify {run_id}", work, who)}
+
+
+@router.post("/api/actions/{run_id}/extend")
+def keep(run_id: str, request: Request) -> dict:
+    who = _guard(request)
+    _run_dir(run_id)
+    hosting.set_actor(who)
+    res = reaper.extend(run_id)
+    if res["status"] != "ok":
+        raise HTTPException(409, res["reason"])
+    return res
 
 
 @router.post("/api/actions/{run_id}/teardown")
@@ -320,3 +391,9 @@ def teardown(run_id: str, body: ConfirmBody, request: Request) -> dict:
             raise RuntimeError(res.get("reason", "destroy failed"))
 
     return {"job_id": _start_job("teardown", f"Destroy {run_id}", work, who)}
+
+
+def start_reaper() -> None:
+    """Called when the server starts (hosted, always-on). Local runs have auto-delete off by default."""
+    if actions_enabled():
+        reaper.start(_LOCK)

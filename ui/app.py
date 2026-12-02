@@ -14,11 +14,12 @@ from google.genai import types
 from pydantic import BaseModel, Field
 
 from agents.orchestrator.agent import root_agent
-from ui.actions import actions_enabled, router as actions_router
+from ui.actions import actions_enabled, router as actions_router, start_reaper
 
 APP_NAME = "gcp-agentops-platform"
 app = FastAPI(title="GCP AgentOps Platform")
 app.include_router(actions_router)
+app.router.add_event_handler("startup", start_reaper)
 
 
 class RunRequest(BaseModel):
@@ -211,26 +212,45 @@ const S={tab:'design',run:null,runs:[],job:null,steps:[],base:[],text:'',err:'',
 function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e;}
 function btn(txt,cls,fn){const b=el('button',cls,txt);b.onclick=fn;return b;}
 function cell(t){const td=document.createElement('td');if(t instanceof Node)td.append(t);else td.textContent=t==null?'':t;return td;}
-let LIMITS={max_live:3,warn_hours:1};
+let LIMITS={max_live:3,warn_hours:1,auto_delete_hours:0,max_extensions:2,extend_hours:1};
 function mins(run){return run&&run.live_since?Math.max(0,Math.floor((Date.now()-Date.parse(run.live_since))/60000)):null;}
 function dur(m){return m<60?m+' min':Math.floor(m/60)+' h '+(m%60)+' min';}
-function overdue(run){const m=mins(run);return m!==null&&m>=LIMITS.warn_hours*60;}
+function leftMin(run){return run&&run.deadline?Math.floor((Date.parse(run.deadline)-Date.now())/60000):null;}
+function overdue(run){
+  if(LIMITS.auto_delete_hours>0){const l=leftMin(run);return l!==null&&l<=15;}
+  const m=mins(run);return m!==null&&m>=LIMITS.warn_hours*60;}
 function ageEl(run){const m=mins(run);if(m===null)return null;
-  return el('div',overdue(run)?'req over':'req','Running for '+dur(m)+(overdue(run)?'. Over the '+LIMITS.warn_hours+' hour limit, delete it now.':'.'));}
+  let t='Running for '+dur(m)+'.';
+  if(LIMITS.auto_delete_hours>0&&run.deadline){const l=leftMin(run);t+=l>0?' Auto-deletes in '+dur(l)+'.':' Auto-delete is due now.';}
+  else if(overdue(run))t+=' Over the '+LIMITS.warn_hours+' hour limit, delete it now.';
+  return el('div',overdue(run)?'req over':'req',t);}
+async function keepRun(id){
+  try{const r=await fetch('/api/actions/'+id+'/extend',{method:'POST',headers:H,body:'{}'});const d=await r.json();
+    if(!r.ok)throw new Error(typeof d.detail==='string'?d.detail:'Could not extend');
+    await loadRuns();render();}catch(e){S.err=e.message;render();}
+}
+function keepBtn(run){
+  if(!(LIMITS.auto_delete_hours>0)||!run.deadline)return null;
+  const left=LIMITS.max_extensions-(run.extensions||0);
+  if(left<=0)return el('span','req','No more extensions.');
+  return btn('Keep '+LIMITS.extend_hours+' more hour ('+left+' left)','',()=>keepRun(run.run_id));
+}
 function renderBanner(){
   const live=S.runs.filter(r=>r.status==='applied'||r.status==='partial'),late=live.filter(overdue),b=$('livebanner');
   if(!actions||!live.length){b.style.display='none';return;}
   b.style.display='block';
   b.className='livebanner'+(late.length?'':' ok');
-  b.textContent=late.length?('Delete now: '+late.map(r=>r.run_id).join(', ')+' has been running for more than '+LIMITS.warn_hours+' hour(s). It uses your free-tier credit. Open the Delete resources tab.')
-    :('Live in the sandbox: '+live.length+' of '+LIMITS.max_live+' allowed. Delete each run when you finish testing (limit '+LIMITS.warn_hours+' hour).');
+  const auto=LIMITS.auto_delete_hours>0;
+  b.textContent=late.length?(auto?('Auto-delete soon: '+late.map(r=>r.run_id).join(', ')+'. Use Keep in the Delete resources tab if you still need it.')
+      :('Delete now: '+late.map(r=>r.run_id).join(', ')+' has been running for more than '+LIMITS.warn_hours+' hour(s).'))
+    :('Live in the sandbox: '+live.length+' of '+LIMITS.max_live+' allowed.'+(auto?' Runs are deleted automatically after '+LIMITS.auto_delete_hours+' hour(s).':''));
 }
 async function loadAudit(){
   const st=$('auditstatus'),tb=$('auditrows');st.textContent='Loading...';
   try{const r=await fetch('/api/audit?limit=200',{headers:H});if(!r.ok)throw new Error('Could not load the audit trail');
     const rows=(await r.json()).rows;tb.textContent='';
     for(const x of rows){const tr=document.createElement('tr');const d=x.details||{};
-      const bits=[];for(const k of Object.keys(d)){if(['request','project','resources','total','guard_passed','reason','replanned','outcome'].includes(k))bits.push(k+': '+(Array.isArray(d[k])?d[k].join('; '):d[k]));}
+      const bits=[];for(const k of Object.keys(d)){if(['request','tokens','usd','model','project','resources','total','guard_passed','reason','replanned','outcome'].includes(k))bits.push(k+': '+(Array.isArray(d[k])?d[k].join('; '):d[k]));}
       tr.append(cell(new Date(x.ts).toLocaleString()),cell(x.actor||''),cell(String(x.event||'').replace(/_/g,' ')),cell(x.run_id||''),cell(bits.join(', ')));
       tb.append(tr);}
     st.textContent=rows.length?rows.length+' entries':'No entries yet.';
@@ -308,6 +328,7 @@ function view(){
   if(r.status==='designed'&&j&&j.kind==='design'&&designState(j.steps,true)[2]==='bad')return 'design_bad';
   return r.status;
 }
+function fmtTok(n){return n>=1000?(n/1000).toFixed(1)+'k':String(n);}
 function tile(label,value,cls){const t=el('div','tile');t.append(el('div','l',label),el('div','v '+(cls||''),value));return t;}
 function lastStep(agent){for(let i=S.steps.length-1;i>=0;i--)if(S.steps[i].agent===agent)return S.steps[i].text;return '';}
 function details(){
@@ -360,7 +381,9 @@ function panel(){
     box.append(run);
     const t=el('div','tiles');
     const fo=lastStep('finops'),m=fo.match(/USD\s*[\d.,]+\s*-\s*[\d.,]+/i);
+    const u=(S.job&&S.job.usage)||(r.usage&&r.usage.design);
     t.append(tile('Security',v==='design_bad'?'Failed':(lastStep('security_reviewer')?'PASS':'Checked at plan'),v==='design_bad'?'bad':'ok'),tile('Estimated cost / month',m?m[0]:'See FinOps details'));
+    if(u&&u.total_tokens)t.append(tile('AI used for this design',fmtTok(u.total_tokens)+' tokens, about USD '+Number(u.usd).toFixed(3)));
     box.append(t,details());
     const bar=el('div','bar');
     if(v==='designed')bar.append(btn('Create plan','primary',()=>startPlan(r.run_id)));
@@ -407,6 +430,7 @@ function panel(){
     if(!S.delAsk)bar.append(btn('Delete resources','danger',()=>{S.delAsk=true;render();}));
     bar.append(btn('New request','',newRequest));
     box.append(bar);
+    {const k=keepBtn(r);if(k)bar.append(k);}
     if(S.delAsk){box.append(el('p','note','This permanently deletes the '+((r.items||[]).length||r.resources)+' resources listed above in '+r.project+'.'));box.append(confirmRow(r,'Confirm delete','danger',v=>startDelete(r.run_id,v)));}
     box.append(errLine());return;
   }
@@ -450,6 +474,7 @@ function renderRuns(){
       deployed++;
       const tr2=document.createElement('tr'),acts=el('div');
       confirmBox2(acts,run);
+      {const k=keepBtn(run);if(k){acts.append(document.createTextNode(' '));acts.append(k);}}
       tr2.append(cell(runCell(run,true)),cell(run.resources),cell(costText(run)),cell(acts));tdb.append(tr2);
     }
   }
@@ -551,7 +576,7 @@ async function del2(id,confirm){
   await loadRuns();render();
 }
 (async()=>{
-  const m=await (await fetch('/api/mode')).json();actions=m.actions;LIMITS={max_live:m.max_live||3,warn_hours:m.warn_hours||1};
+  const m=await (await fetch('/api/mode')).json();actions=m.actions;LIMITS={max_live:m.max_live||3,warn_hours:m.warn_hours||1,auto_delete_hours:m.auto_delete_hours||0,max_extensions:m.max_extensions||2,extend_hours:m.extend_hours||1};
   if(actions){$('runsbox').style.display='block';await loadRuns();
     const h=(location.hash.match(/run=([\w-]+)/)||[])[1];
     const hr=h&&S.runs.find(x=>x.run_id===h);

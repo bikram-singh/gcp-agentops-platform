@@ -1,0 +1,9 @@
+# Gemini prices in USD per 1M tokens (text, standard, global endpoint, prompts up to 200K tokens).
+# Source: https://cloud.google.com/vertex-ai/generative-ai/pricing (checked 2026-12-02). Edit when prices change.
+# The first entry whose `until` date has not passed is used; an entry without `until` is the price afterwards.
+# Regional endpoints cost more: set AGENTOPS_PRICE_MULTIPLIER (for example 1.1).
+models:
+  gemini-3.8-flash:
+    - {until: "2026-12-31", input: 0.75, output: 3.75}
+    - {input: 1.50, output: 7.50}
+default: {input: 1.50, output: 7.50}
