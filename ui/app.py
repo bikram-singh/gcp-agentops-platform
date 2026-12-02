@@ -438,7 +438,7 @@ function startDesign(){
   const text=(S.text||'').trim();
   if(text.length<10){S.err='Describe the request in a sentence or more.';render();return;}
   if(!actions){designOnly(text);return;}
-  S.run=null;S.steps=[];S.base=[];S.delAsk=false;showTab('design',true);
+  S.run=null;S.steps=[];S.base=[];S.delAsk=false;history.replaceState(null,'',location.pathname);showTab('design',true);
   startJob('/api/actions/design',{request:text},'design');
 }
 function startPlan(id){showTab('design',true);S.base=S.steps.slice();startJob('/api/actions/'+id+'/plan',{},'plan');}
@@ -486,7 +486,10 @@ async function del2(id,confirm){
   const m=await (await fetch('/api/mode')).json();actions=m.actions;
   if(actions){$('runsbox').style.display='block';await loadRuns();
     const h=(location.hash.match(/run=([\w-]+)/)||[])[1];
-    if(h&&S.runs.find(x=>x.run_id===h)){S.run=S.runs.find(x=>x.run_id===h);autoTab();}}
+    const hr=h&&S.runs.find(x=>x.run_id===h);
+    // Reopen the run in the address only if it is the newest or still deployed; an older run would be a dead end.
+    if(hr&&(hr.status==='applied'||S.runs[0].run_id===h)){S.run=hr;autoTab();}
+    else if(h)history.replaceState(null,'',location.pathname);}
   else{$('phasebar').style.display='none';$('tabY').style.display='none';$('tabX').style.display='none';
     const b=$('modebanner');b.className='banner';b.textContent='Design-only mode: designs, reviews and costs. To deploy, run this UI on your machine with AGENTOPS_UI_ACTIONS=true.';}
   render();

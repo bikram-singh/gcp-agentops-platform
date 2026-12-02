@@ -41,7 +41,19 @@ python -m scripts.approve <run_id>
 python -m scripts.deploy_local <run_id>
 python -m scripts.teardown <run_id>
 ```
-Sandbox setup: `docs/phase3-sandbox-setup.md`. Web UI (design-only): `docs/phase4-ui.md`. Platform Terraform: `platform/README.md`.
+Sandbox setup: `docs/phase3-sandbox-setup.md`. Web UI: `docs/phase4-ui.md`. Hosted UI on Cloud Run behind IAP with a custom domain: `docs/hosting.md`. Platform Terraform: `platform/README.md`.
+
+## Web UI
+A guided page: **Design** (Architect, Terraform, Security review, FinOps) then **Plan**, **Approve** (you type the run id) and **Deploy**,
+with a separate **Delete resources** tab. It runs on Cloud Run behind a load balancer with Identity-Aware Proxy, on your own domain.
+Every action is audited with the signed-in user's email, and deploys only ever go to the sandbox project.
+
+## Safety behaviours
+- Plan guard: allowlisted resource types and API names, create-only, sandbox project only, no primitive roles, cost cap.
+- Read-only data lookups are allowed; other data sources are refused.
+- If a saved plan goes stale (for example after a partial apply), the Deployer plans again and applies only if the new plan is
+  inside what you approved; anything new needs a fresh approval.
+- Name clashes ("already exists") stop with a clear hint; the platform never imports resources it did not create.
 
 ## Documents
 - `docs/HLD.md` high-level design, `docs/LLD.md` low-level design, `docs/PLAN.md` build plan.
