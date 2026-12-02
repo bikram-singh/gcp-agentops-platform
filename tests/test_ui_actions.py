@@ -196,3 +196,20 @@ def test_deploy_endpoint_refuses_when_limit_reached(local, monkeypatch):
     assert write_approval(d)[0]
     r = client.post("/api/actions/next/deploy", headers=H)
     assert r.status_code == 409 and "limit 1" in r.json()["detail"]
+
+
+def test_design_is_written_to_the_audit_trail(local, monkeypatch):
+    from ui import actions
+
+    client, base = local
+
+    async def fake_stream(agent, text, job):
+        (base / "new-run").mkdir()
+
+    monkeypatch.setattr(actions, "_stream", fake_stream)
+    job = {"steps": []}
+    actions._design_work("A private bucket for logs")(job)
+    assert job["run_id"] == "new-run"
+    assert (base / "new-run" / "REQUEST.txt").read_text() == "A private bucket for logs"
+    rows = client.get("/api/audit", headers=H).json()["rows"]
+    assert rows[0]["event"] == "designed" and rows[0]["details"]["request"] == "A private bucket for logs"

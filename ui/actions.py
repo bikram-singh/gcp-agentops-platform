@@ -234,6 +234,7 @@ def _design_work(request_text: str):
                 best = max(new, key=lambda p: p.stat().st_mtime)
                 j["run_id"] = best.name
                 (best / "REQUEST.txt").write_text(request_text.strip()[:600], encoding="utf-8")
+                audit.record("designed", best.name, request=request_text.strip()[:200])
 
     return work
 

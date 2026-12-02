@@ -230,7 +230,7 @@ async function loadAudit(){
   try{const r=await fetch('/api/audit?limit=200',{headers:H});if(!r.ok)throw new Error('Could not load the audit trail');
     const rows=(await r.json()).rows;tb.textContent='';
     for(const x of rows){const tr=document.createElement('tr');const d=x.details||{};
-      const bits=[];for(const k of Object.keys(d)){if(['project','resources','total','guard_passed','reason','replanned','outcome'].includes(k))bits.push(k+': '+(Array.isArray(d[k])?d[k].join('; '):d[k]));}
+      const bits=[];for(const k of Object.keys(d)){if(['request','project','resources','total','guard_passed','reason','replanned','outcome'].includes(k))bits.push(k+': '+(Array.isArray(d[k])?d[k].join('; '):d[k]));}
       tr.append(cell(new Date(x.ts).toLocaleString()),cell(x.actor||''),cell(String(x.event||'').replace(/_/g,' ')),cell(x.run_id||''),cell(bits.join(', ')));
       tb.append(tr);}
     st.textContent=rows.length?rows.length+' entries':'No entries yet.';
