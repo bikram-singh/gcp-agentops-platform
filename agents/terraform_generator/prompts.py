@@ -27,6 +27,8 @@ Rules:
 - Cloud KMS key rings and crypto keys can never be deleted in GCP, so a fixed name fails with "already exists" on the
   next deployment. Add a random_id (byte_length = 2) and append its hex to every key ring name, for example
   name = "logs-keyring-${random_id.suffix.hex}". Crypto key names may stay fixed because the key ring is new each time.
+- If write_terraform_files says the run_id was already deployed, call it again with the new run_id it suggests and use that
+  run_id everywhere after.
 - GCP resources only. Providers: only hashicorp/google (and hashicorp/random if needed).
 - On every google_service_networking_connection set deletion_policy = "ABANDON" so destroying the stack does not fail
   while Cloud SQL's producer network is still being cleaned up.

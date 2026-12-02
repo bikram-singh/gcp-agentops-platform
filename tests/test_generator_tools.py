@@ -34,3 +34,17 @@ def test_validate_skipped_without_terraform(monkeypatch):
     tools.write_terraform_files("d", {"main.tf": ""})
     monkeypatch.setattr(tools.shutil, "which", lambda _: None)
     assert tools.validate_terraform("d")["status"] == "skipped"
+
+
+def test_used_run_id_is_refused_and_redesign_clears_old_plan(tmp_path, monkeypatch):
+    from agents.terraform_generator import tools as gt
+    monkeypatch.setattr(gt, "OUTPUT_DIR", str(tmp_path))
+    d = tmp_path / "r9"
+    d.mkdir()
+    (d / "old.tf").write_text("# old")
+    (d / "APPROVAL.json").write_text("{}")
+    assert gt.write_terraform_files("r9", {"main.tf": "# new"})["status"] == "ok"
+    assert not (d / "old.tf").exists() and not (d / "APPROVAL.json").exists()
+    (d / "APPLY_FAILED.json").write_text("{}")
+    r = gt.write_terraform_files("r9", {"main.tf": "# again"})
+    assert r["status"] == "error" and "r9-2" in r["error"]

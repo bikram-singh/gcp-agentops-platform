@@ -80,6 +80,8 @@ def run_status(d: Path) -> str:
         return "destroyed"
     if (d / "APPLIED.json").exists():
         return "applied"
+    if (d / "APPLY_FAILED.json").exists():
+        return "partial"
     summary = load_summary(d)
     if summary is None:
         return "designed"
@@ -204,6 +206,8 @@ def plan(run_id: str, request: Request) -> dict:
     d = _run_dir(run_id)
     if run_status(d) in ("applied", "destroyed"):
         raise HTTPException(409, "This run is already deployed or deleted.")
+    if run_status(d) == "partial":
+        raise HTTPException(409, "A deploy of this run failed part-way. Delete its resources first (Delete resources tab).")
 
     def work(j: dict) -> None:
         from agents.deployer.tools import plan_terraform
@@ -258,7 +262,7 @@ def teardown(run_id: str, body: ConfirmBody, request: Request) -> dict:
     d = _run_dir(run_id)
     if body.confirm.strip() != run_id:
         raise HTTPException(400, "Type the run id exactly to destroy.")
-    if run_status(d) != "applied":
+    if run_status(d) not in ("applied", "partial"):
         raise HTTPException(409, f"Run is '{run_status(d)}', nothing to destroy.")
 
     def work(j: dict) -> None:

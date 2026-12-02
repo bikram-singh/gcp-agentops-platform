@@ -184,7 +184,7 @@ const H={'Content-Type':'application/json','X-AgentOps-Action':'1'};
 const $=id=>document.getElementById(id);
 const NAMES=['Architect','Terraform','Security review','FinOps','Plan','You approve','Deploy','Observe'];
 const AG=['architect','terraform_generator','security_reviewer','finops','deployer_planner',null,'deployer_applier','observer'];
-const LABEL={planned:'Planned',approved:'Approved',applied:'Deployed',destroyed:'Deleted',blocked:'Blocked',stale:'Stale (re-plan)',designed:'Designed'};
+const LABEL={planned:'Planned',approved:'Approved',applied:'Deployed',destroyed:'Deleted',partial:'Partly deployed',blocked:'Blocked',stale:'Stale (re-plan)',designed:'Designed'};
 const EXAMPLES=[
  ['Bucket + Pub/Sub','A private Cloud Storage bucket for uploads and a Pub/Sub topic with a dead-letter topic in asia-south1. Use Google-managed encryption, do not create any KMS keys.'],
  ['Private Cloud Run','A private Cloud Run service in asia-south1 with its own service account, internal ingress only.'],
@@ -200,7 +200,7 @@ function costText(run){return run&&run.cost?('USD '+run.cost.low+'-'+run.cost.hi
 function showTab(n,noRender){S.tab=n;$('pane1').style.display=n==='delete'?'none':'block';$('pane2').style.display=n==='delete'?'block':'none';
   $('tabD').className='tab'+(n==='design'?' on':'');$('tabY').className='tab'+(n==='deploy'?' on':'');$('tabX').className='tab'+(n==='delete'?' on':'');if(!noRender)render();}
 $('tabD').onclick=()=>showTab('design');$('tabY').onclick=()=>showTab('deploy');$('tabX').onclick=()=>showTab('delete');
-const DEPLOY_VIEWS=['planned','approved','deploying','applied','deleting','destroyed'];
+const DEPLOY_VIEWS=['planned','approved','deploying','applied','partial','deleting','destroyed'];
 function tabOf(v){return DEPLOY_VIEWS.indexOf(v)>=0?'deploy':'design';}
 function autoTab(){if(S.tab==='delete')return;showTab(tabOf(view()),true);}
 
@@ -226,10 +226,11 @@ function chipStates(){
     return c;
   }
   let p=0;
-  if(st==='designed'||st==='stale'||st==='blocked')p=4;else if(st==='planned')p=5;else if(st==='approved')p=6;else if(st==='applied')p=8;
+  if(st==='designed'||st==='stale'||st==='blocked')p=4;else if(st==='planned')p=5;else if(st==='approved')p=6;else if(st==='applied')p=8;else if(st==='partial')p=7;
   if(j&&j.kind==='deploy'&&jobRunning()){p=6;if(j.steps.some(x=>x.agent==='deployer_applier'))p=7;}
   for(let i=0;i<8;i++)c[i]=i<p?'done':(i===p?'active':'todo');
   if(st==='blocked')c[4]='bad';
+  if(st==='partial')c[7]='bad';
   return c;
 }
 function renderChips(){
@@ -351,6 +352,15 @@ function panel(){
     if(S.delAsk){box.append(el('p','note','This permanently deletes every resource of this run in '+r.project+'.'));box.append(confirmRow(r,'Confirm delete','danger',v=>startDelete(r.run_id,v)));}
     box.append(errLine());return;
   }
+  if(v==='partial'){
+    box.append(el('h2','run','Deploy failed part-way'),run,el('p','note','Some resources may have been created before the error. Delete them, then design again. Nothing else is needed.'),details());
+    const bar=el('div','bar');
+    if(!S.delAsk)bar.append(btn('Delete resources','danger',()=>{S.delAsk=true;render();}));
+    bar.append(btn('New request','',newRequest));
+    box.append(bar);
+    if(S.delAsk){box.append(el('p','note','This deletes whatever this run created in '+r.project+'.'));box.append(confirmRow(r,'Confirm delete','danger',v=>startDelete(r.run_id,v)));}
+    box.append(errLine());return;
+  }
   if(v==='deleting'){box.append(el('h2','blink run','Deleting resources'),el('p','note run blink','Delete is running: terraform destroy. This can take a few minutes.'),run,details());return;}
   if(v==='destroyed'){
     box.append(el('h2',null,'Resources deleted'),run,el('p','note','Everything this run created has been removed.'));
@@ -374,11 +384,11 @@ function renderRuns(){
   const tb=$('runs'),tdb=$('tdruns');tb.textContent='';tdb.textContent='';
   let deployed=0;
   for(const run of S.runs){
-    const b=el('span','badge '+(run.status==='applied'?'deployed':run.status),LABEL[run.status]||run.status);
+    const b=el('span','badge '+(run.status==='applied'?'deployed':(run.status==='partial'?'blocked':run.status)),LABEL[run.status]||run.status);
     const tr=document.createElement('tr');
     tr.append(cell(run.run_id),cell(b),cell(run.resources),cell(costText(run)),cell(run.status==='destroyed'?'':btn('Open','',()=>selectRun(run.run_id))));
     tb.append(tr);
-    if(run.status==='applied'){
+    if(run.status==='applied'||run.status==='partial'){
       deployed++;
       const tr2=document.createElement('tr'),acts=el('div');
       confirmBox2(acts,run);
@@ -488,7 +498,7 @@ async function del2(id,confirm){
     const h=(location.hash.match(/run=([\w-]+)/)||[])[1];
     const hr=h&&S.runs.find(x=>x.run_id===h);
     // Reopen the run in the address only if it is the newest or still deployed; an older run would be a dead end.
-    if(hr&&(hr.status==='applied'||S.runs[0].run_id===h)){S.run=hr;autoTab();}
+    if(hr&&(hr.status==='applied'||hr.status==='partial'||S.runs[0].run_id===h)){S.run=hr;autoTab();}
     else if(h)history.replaceState(null,'',location.pathname);}
   else{$('phasebar').style.display='none';$('tabY').style.display='none';$('tabX').style.display='none';
     const b=$('modebanner');b.className='banner';b.textContent='Design-only mode: designs, reviews and costs. To deploy, run this UI on your machine with AGENTOPS_UI_ACTIONS=true.';}

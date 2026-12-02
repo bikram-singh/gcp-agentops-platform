@@ -42,7 +42,15 @@ def write_terraform_files(run_id: str, files: dict[str, str]) -> dict:
     for name, content in files.items():
         if "/" in name or "\\" in name or ".." in name or not name.endswith(_ALLOWED_SUFFIXES):
             return {"status": "error", "error": f"File name not allowed: {name!r}"}
+    used = [m for m in ("APPLIED.json", "APPLY_FAILED.json", "DESTROYED.json") if (target / m).exists()]
+    if used:
+        return {"status": "error", "error": f"run_id {run_id!r} was already deployed (or a deploy was attempted), so its "
+                f"Terraform state is tied to the old files. Use a new run_id, for example {run_id + '-2'!r}."}
     target.mkdir(parents=True, exist_ok=True)
+    # A redesign replaces the whole run: drop old files and any earlier plan or approval so nothing stale is mixed in.
+    for old in list(target.glob("*.tf")) + [target / n for n in ("tfplan", "plan_summary.json", "APPROVAL.json")]:
+        if old.is_file() and old.name not in files:
+            old.unlink()
     for name, content in files.items():
         (target / name).write_text(content, encoding="utf-8", newline="\n")
         written.append(name)

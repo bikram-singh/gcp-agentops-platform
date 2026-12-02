@@ -15,7 +15,7 @@ def main(run_id: str) -> int:
     if not project or project == PLATFORM_PROJECT:
         print("Refusing: AGENTOPS_SANDBOX_PROJECT must be set and must not be the platform project.")
         return 1
-    if not (Path(config.OUTPUT_DIR) / run_id / "APPLIED.json").exists():
+    if not any((Path(config.OUTPUT_DIR) / run_id / m).exists() for m in ("APPLIED.json", "APPLY_FAILED.json")):
         print(f"Nothing to destroy: '{run_id}' was never applied.")
         return 1
     print(f"This DESTROYS every resource created by run '{run_id}' in project '{project}'.")

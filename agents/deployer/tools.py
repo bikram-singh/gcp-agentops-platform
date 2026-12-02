@@ -136,6 +136,13 @@ def plan_terraform(run_id: str) -> dict:
     }
 
 
+def _mark_partial(run_dir: Path, run_id: str, why: str) -> None:
+    """A failed apply may have created some resources. Mark the run so the human can delete what exists."""
+    (run_dir / "APPLY_FAILED.json").write_text(
+        json.dumps({"run_id": run_id, "why": why, "at": datetime.now(timezone.utc).isoformat()}, indent=2),
+        encoding="utf-8")
+
+
 def _replan_within_approval(run_dir: Path, summary: dict) -> tuple[dict | None, str | None]:
     """Plan again after a stale-plan error. Returns (info, None) if the new plan is safe to apply, else (None, reason).
 
@@ -191,6 +198,7 @@ def apply_plan(run_id: str) -> dict:
         return {"status": "error", "reason": "terraform binary not found on PATH"}
     except subprocess.TimeoutExpired:
         audit.record("apply_timeout", run_id)
+        _mark_partial(run_dir, run_id, "timeout")
         return {"status": "error", "reason": "terraform apply timed out; check the sandbox project and state"}
     replanned = None
     if result.returncode != 0 and "saved plan is stale" in (result.stdout + result.stderr).lower():
@@ -199,12 +207,14 @@ def apply_plan(run_id: str) -> dict:
         replanned, problem = _replan_within_approval(run_dir, summary)
         if problem:
             audit.record("apply_failed", run_id, project=summary["project"], reason="stale plan, " + problem)
+            _mark_partial(run_dir, run_id, "stale plan")
             return {"status": "error", "step": "replan",
                     "reason": "The saved plan was stale and the new plan is not within what you approved: " + problem
                               + " Create the plan again and approve it again."}
         result = run_tf(["apply", "-input=false", "-no-color", "tfplan"], run_dir, timeout=1800)
     if result.returncode != 0:
         audit.record("apply_failed", run_id, project=summary["project"])
+        _mark_partial(run_dir, run_id, "apply failed")
         out = _tail(result)
         low = out.lower()
         resp = {"status": "error", "step": "apply", "output": out}
@@ -212,6 +222,7 @@ def apply_plan(run_id: str) -> dict:
             resp["hint"] = ("A resource with this name already exists outside this run's state (Cloud KMS key rings "
                             "can never be deleted). Design again so the names are unique, or import the resource.")
         return resp
+    (run_dir / "APPLY_FAILED.json").unlink(missing_ok=True)
     (run_dir / "APPLIED.json").write_text(
         json.dumps({"run_id": run_id, "project": summary["project"],
                     "applied_at": datetime.now(timezone.utc).isoformat()}, indent=2), encoding="utf-8")

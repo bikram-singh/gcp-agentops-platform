@@ -242,3 +242,16 @@ def test_already_exists_error_gets_a_hint(run, monkeypatch):
                        [(1, "", "Error 409: Requested entity already exists")], monkeypatch)
     r = dep.apply_plan("r1")
     assert r["status"] == "error" and "KMS" in r["hint"]
+
+
+def test_failed_apply_marks_run_partial_and_can_be_destroyed(run, monkeypatch):
+    from agents.deployer import teardown as td
+    d, calls = run
+    dep.plan_terraform("r1")
+    approval.write_approval(d)
+    _stale_then_replan(d, calls, lambda: [rc("n", "google_compute_network")], [(1, "", "Error: boom")], monkeypatch)
+    assert dep.apply_plan("r1")["status"] == "error"
+    assert (d / "APPLY_FAILED.json").exists()
+    monkeypatch.setattr(td, "run_tf", lambda *a, **k: subprocess.CompletedProcess(a, 0, "destroyed", ""))
+    assert td.destroy_run("r1")["status"] == "destroyed"
+    assert (d / "DESTROYED.json").exists() and not (d / "APPLY_FAILED.json").exists()
