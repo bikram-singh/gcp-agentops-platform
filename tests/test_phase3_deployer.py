@@ -300,3 +300,35 @@ def test_real_errors_are_not_retried(run, monkeypatch):
     _stale_then_replan(d, calls, lambda: [rc("n", "google_compute_network")], [bad], monkeypatch)
     r = dep.apply_plan("r1")
     assert r["status"] == "error" and calls.count("apply") == 1
+
+
+def test_existing_resources_are_adopted_instead_of_failing(run, monkeypatch):
+    d, calls = run
+    dep.plan_terraform("r1")
+    approval.write_approval(d)
+    summary = json.loads((d / "plan_summary.json").read_text(encoding="utf-8"))
+    summary["resources"]["changes"] = [{"address": "google_pubsub_topic.t", "type": "google_pubsub_topic",
+                                        "actions": ["create"], "name": "my-topic"}]
+    (d / "plan_summary.json").write_text(json.dumps(summary), encoding="utf-8")
+    conflict = (1, "", 'Error: Error 409: Resource already exists\\n\\n  with google_pubsub_topic.t,\\n  on main.tf line 3')
+    state = {"n": 0}
+    imported = []
+
+    def fake_tf(args, cwd, timeout=900):
+        calls.append(args[0])
+        if args[0] == "import":
+            imported.append(args[-1])
+            return subprocess.CompletedProcess(args, 0, "imported", "")
+        if args[0] == "show":
+            rcs = [rc("t", "google_pubsub_topic", {"name": "my-topic"})]
+            rcs[0]["address"] = "google_pubsub_topic.t"
+            rcs[0]["change"]["actions"] = ["update"]
+            return subprocess.CompletedProcess(args, 0, json.dumps({"resource_changes": rcs}), "")
+        if args[0] == "apply":
+            state["n"] += 1
+            return subprocess.CompletedProcess(args, *(conflict if state["n"] == 1 else (0, "done", "")))
+        (cwd / "tfplan").write_bytes(b"plan-bytes")
+        return subprocess.CompletedProcess(args, 0, "ok", "")
+    monkeypatch.setattr(dep, "run_tf", fake_tf)
+    r = dep.apply_plan("r1")
+    assert r["status"] == "applied" and imported and imported[0].endswith("/topics/my-topic") and "adopted" in r["note"]

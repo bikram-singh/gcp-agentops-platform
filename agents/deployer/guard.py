@@ -76,8 +76,12 @@ def _config_refs(plan: dict, address: str, attribute: str) -> list[str]:
     return []
 
 
-def evaluate_plan(plan: dict, cost_high: float, max_monthly_usd: float, project: str | None = None) -> list[str]:
-    """Return a list of violations (empty list means the plan may be deployed after human approval)."""
+def evaluate_plan(plan: dict, cost_high: float, max_monthly_usd: float, project: str | None = None,
+                  adopted: frozenset | set = frozenset()) -> list[str]:
+    """Return a list of violations (empty list means the plan may be deployed after human approval).
+
+    `adopted` holds addresses of existing resources that were imported into the state; for those an in-place update is allowed.
+    """
     violations: list[str] = []
     for rc in plan.get("resource_changes", []):
         change = rc.get("change", {})
@@ -103,7 +107,7 @@ def evaluate_plan(plan: dict, cost_high: float, max_monthly_usd: float, project:
             if api not in ALLOWED_APIS:
                 violations.append(f"{addr}: API '{api}' is not a known Google API name (check the spelling, "
                                   f"for example Cloud KMS is cloudkms.googleapis.com)")
-        if actions != ["create"]:
+        if actions != ["create"] and not (addr in adopted and actions == ["update"]):
             violations.append(f"{addr}: only 'create' is allowed for a sandbox deploy, plan says {actions}")
         if rtype == "google_project_iam_member":
             role, member = str(after.get("role", "")), after.get("member")

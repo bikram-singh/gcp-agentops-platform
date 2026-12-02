@@ -170,7 +170,7 @@ def _mark_partial(run_dir: Path, run_id: str, why: str) -> None:
         encoding="utf-8")
 
 
-def _replan_within_approval(run_dir: Path, summary: dict) -> tuple[dict | None, str | None]:
+def _replan_within_approval(run_dir: Path, summary: dict, adopted: set | None = None) -> tuple[dict | None, str | None]:
     """Plan again after a stale-plan error. Returns (info, None) if the new plan is safe to apply, else (None, reason).
 
     Safe means: the guard still passes and every change is a create that the human already approved.
@@ -187,7 +187,7 @@ def _replan_within_approval(run_dir: Path, summary: dict) -> tuple[dict | None, 
         plan_json = json.loads(shown.stdout)
     except json.JSONDecodeError:
         return None, "could not read the new plan."
-    violations = evaluate_plan(plan_json, summary["cost"]["high"], max_monthly_usd(), project)
+    violations = evaluate_plan(plan_json, summary["cost"]["high"], max_monthly_usd(), project, adopted or set())
     if violations:
         return None, "; ".join(violations)
     approved = {c["address"] for c in summary["resources"]["changes"]}
@@ -211,6 +211,39 @@ _TRANSIENT = ("error retrieving iam policy", "error 404: resource not found", "n
 def _is_transient(text: str) -> bool:
     low = text.lower()
     return "alreadyexists" not in low and "already exists" not in low and any(t in low for t in _TRANSIENT)
+
+
+# Resources that already exist in the sandbox under the same name (left by an earlier run, or created before an error) can be
+# adopted into this run's state instead of failing: the platform imports them, plans again inside what the human approved,
+# and carries on. Only these types, only the sandbox project, only addresses that were in the approved plan.
+IMPORT_ID = {
+    "google_storage_bucket": lambda p, n: f"{p}/{n}",
+    "google_pubsub_topic": lambda p, n: f"projects/{p}/topics/{n}",
+    "google_pubsub_subscription": lambda p, n: f"projects/{p}/subscriptions/{n}",
+    "google_service_account": lambda p, n: f"projects/{p}/serviceAccounts/{n}@{p}.iam.gserviceaccount.com",
+}
+_ADDR = re.compile(r'with (google_[a-z0-9_]+\.[^\s,]+),')
+
+
+def _adopt_existing(run_dir: Path, summary: dict, output: str) -> list[str]:
+    """Import resources that failed with 'already exists'. Returns the addresses that were imported."""
+    low = output.lower()
+    if "already exist" not in low and "alreadyexists" not in low and "error 409" not in low:
+        return []
+    project = summary["project"]
+    known = {c["address"]: c for c in summary["resources"]["changes"]}
+    done = []
+    for addr in dict.fromkeys(_ADDR.findall(output)):
+        change = known.get(addr)
+        make_id = IMPORT_ID.get(change["type"]) if change else None
+        if not make_id or not change.get("name"):
+            continue
+        res = run_tf(["import", "-input=false", "-no-color", "-var", f"project_id={project}", addr,
+                      make_id(project, change["name"])], run_dir)
+        if res.returncode == 0:
+            audit.record("adopted_existing", run_dir.name, project=project, address=addr)
+            done.append(addr)
+    return done
 
 
 def apply_plan(run_id: str) -> dict:
@@ -268,6 +301,14 @@ def apply_plan(run_id: str) -> dict:
         replanned = again
         audit.record("apply_retry", run_id, project=summary["project"], attempt=retries)
         result = run_tf(["apply", "-input=false", "-no-color", "tfplan"], run_dir, timeout=1800)
+    adopted: list[str] = []
+    if result.returncode != 0:
+        adopted = _adopt_existing(run_dir, summary, result.stdout + result.stderr)
+        if adopted:
+            again, problem = _replan_within_approval(run_dir, summary, set(adopted))
+            if not problem:
+                replanned = again
+                result = run_tf(["apply", "-input=false", "-no-color", "tfplan"], run_dir, timeout=1800)
     if result.returncode != 0:
         audit.record("apply_failed", run_id, project=summary["project"])
         _mark_partial(run_dir, run_id, "apply failed")
@@ -286,7 +327,10 @@ def apply_plan(run_id: str) -> dict:
                  replanned=bool(replanned))
     out = {"status": "applied", "project": summary["project"], "resources": summary["resources"]["total"],
            "output": _tail(result, 1500), "reminder": f"destroy when finished: python -m scripts.teardown {run_id}"}
-    if retries:
+    if adopted:
+        out["note"] = (f"{len(adopted)} resource(s) with the same name already existed in the sandbox, so they were adopted into "
+                       f"this run instead of failing: {', '.join(adopted)}. Deleting this run deletes them too.")
+    elif retries:
         out["note"] = f"Google was briefly out of sync after creating a resource, so the deploy was retried {retries} time(s) and then succeeded."
     elif replanned:
         out["note"] = (f"The saved plan was stale, so it was planned again inside the approved scope: "
