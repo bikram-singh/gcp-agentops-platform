@@ -135,3 +135,19 @@ def test_other_data_sources_and_writes_to_data_stay_blocked():
     odd = {"address": "data.google_project.p", "mode": "data", "type": "google_project",
            "change": {"actions": ["create"], "after": {}}}
     assert "only be read" in guard.evaluate_plan({"resource_changes": [odd]}, 1, 100)[0]
+
+
+def test_api_names_are_checked():
+    good = {"resource_changes": [rc("google_project_service.k", "google_project_service",
+                                    {"service": "cloudkms.googleapis.com", "project": "p"})]}
+    bad = {"resource_changes": [rc("google_project_service.k", "google_project_service",
+                                   {"service": "kms.googleapis.com", "project": "p"})]}
+    assert guard.evaluate_plan(good, 0, 100, "p") == []
+    out = guard.evaluate_plan(bad, 0, 100, "p")
+    assert len(out) == 1 and "kms.googleapis.com" in out[0] and "cloudkms" in out[0]
+
+
+def test_generator_prompt_names_the_kms_api():
+    from agents.terraform_generator import prompts
+    text = " ".join(str(v) for v in vars(prompts).values() if isinstance(v, str))
+    assert "cloudkms.googleapis.com" in text

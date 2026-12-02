@@ -36,7 +36,7 @@ variable "ui_domain" {
 variable "ui_image" {
   description = "Container image of the UI (build and push it first)."
   type        = string
-  default     = "asia-south1-docker.pkg.dev/gcp-agentops-platform/agentops/ui:v7"
+  default     = "asia-south1-docker.pkg.dev/gcp-agentops-platform/agentops/ui:v8"
 }
 
 variable "ui_allowed_users" {

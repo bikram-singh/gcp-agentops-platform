@@ -19,7 +19,11 @@ Rules:
   lands in the project passed in, never in a default project.
 - Label every resource that supports labels with app = "agentops".
 - No hardcoded project IDs, no secrets, no service account keys, no public IPs or public buckets.
-- Enable needed APIs with google_project_service (disable_on_destroy = false).
+- Enable needed APIs with google_project_service (disable_on_destroy = false). Use only these exact service names:
+  compute, container, run, cloudscheduler, sqladmin, servicenetworking, vpcaccess, storage, pubsub, bigquery,
+  artifactregistry, secretmanager, cloudkms, iam, iamcredentials, dns, logging, monitoring, cloudresourcemanager,
+  serviceusage, cloudbuild, aiplatform, eventarc, workflows, cloudfunctions, redis, firestore, each written as
+  <name>.googleapis.com. Cloud KMS is cloudkms.googleapis.com (never kms.googleapis.com).
 - GCP resources only. Providers: only hashicorp/google (and hashicorp/random if needed).
 - On every google_service_networking_connection set deletion_policy = "ABANDON" so destroying the stack does not fail
   while Cloud SQL's producer network is still being cleaned up.

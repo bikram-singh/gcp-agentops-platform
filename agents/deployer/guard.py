@@ -35,6 +35,19 @@ DELETION_PROTECTED_TYPES = {
     "google_cloud_run_v2_job", "google_compute_instance",
 }
 PRIMITIVE_ROLES = {"roles/owner", "roles/editor"}
+# Google APIs that google_project_service may enable. A wrong name (for example kms.googleapis.com instead of
+# cloudkms.googleapis.com) only fails at apply time with a misleading "permission denied", so it is refused at plan time.
+ALLOWED_APIS = {
+    "compute.googleapis.com", "container.googleapis.com", "run.googleapis.com", "cloudscheduler.googleapis.com",
+    "sqladmin.googleapis.com", "servicenetworking.googleapis.com", "vpcaccess.googleapis.com",
+    "storage.googleapis.com", "storage-component.googleapis.com", "pubsub.googleapis.com",
+    "bigquery.googleapis.com", "artifactregistry.googleapis.com", "secretmanager.googleapis.com",
+    "cloudkms.googleapis.com", "iam.googleapis.com", "iamcredentials.googleapis.com",
+    "dns.googleapis.com", "logging.googleapis.com", "monitoring.googleapis.com",
+    "cloudresourcemanager.googleapis.com", "serviceusage.googleapis.com", "cloudbuild.googleapis.com",
+    "aiplatform.googleapis.com", "eventarc.googleapis.com", "workflows.googleapis.com",
+    "cloudfunctions.googleapis.com", "redis.googleapis.com", "firestore.googleapis.com",
+}
 # Read-only lookups (Terraform `data` blocks). They create nothing, so they are allowed and not counted as resources.
 # Typical use: the email of the Cloud Storage or Pub/Sub service agent, to grant it a role on a topic or key.
 ALLOWED_DATA_TYPES = {
@@ -77,6 +90,11 @@ def evaluate_plan(plan: dict, cost_high: float, max_monthly_usd: float, project:
             violations.append(f"{addr}: would be created in project '{after.get('project')}', not the sandbox '{project}'")
         if project and rtype not in {"random_password", "random_id"} and "project" in after and after.get("project") is None:
             violations.append(f"{addr}: project is not set in the plan, refusing (could land in the wrong project)")
+        if rtype == "google_project_service":
+            api = after.get("service")
+            if api not in ALLOWED_APIS:
+                violations.append(f"{addr}: API '{api}' is not a known Google API name (check the spelling, "
+                                  f"for example Cloud KMS is cloudkms.googleapis.com)")
         if actions != ["create"]:
             violations.append(f"{addr}: only 'create' is allowed for a sandbox deploy, plan says {actions}")
         if rtype == "google_project_iam_member":
