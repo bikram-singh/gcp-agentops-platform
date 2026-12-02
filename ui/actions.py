@@ -99,7 +99,11 @@ def list_runs() -> list[dict]:
         for d in sorted(base.iterdir(), key=lambda p: p.stat().st_mtime, reverse=True):
             if d.is_dir() and _RUN_ID.match(d.name):
                 s = load_summary(d) or {}
-                out.append({"run_id": d.name, "status": run_status(d), "project": s.get("project"),
+                req = d / "REQUEST.txt"
+                items = [{"type": c.get("type"), "name": c.get("name") or str(c.get("address", "")).split(".", 1)[-1]}
+                         for c in (s.get("resources") or {}).get("changes", [])]
+                out.append({"run_id": d.name, "request": req.read_text(encoding="utf-8") if req.exists() else "",
+                            "items": items, "status": run_status(d), "project": s.get("project"),
                             "resources": (s.get("resources") or {}).get("total"), "by_type": (s.get("resources") or {}).get("by_type"),
                             "cost": s.get("cost"),
                             "violations": s.get("violations", [])})
@@ -189,7 +193,9 @@ def _design_work(request_text: str):
             dirs = [d for d in base.iterdir() if d.is_dir() and _RUN_ID.match(d.name)]
             new = [d for d in dirs if d.name not in before] or dirs
             if new:
-                j["run_id"] = max(new, key=lambda p: p.stat().st_mtime).name
+                best = max(new, key=lambda p: p.stat().st_mtime)
+                j["run_id"] = best.name
+                (best / "REQUEST.txt").write_text(request_text.strip()[:600], encoding="utf-8")
 
     return work
 

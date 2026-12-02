@@ -137,6 +137,9 @@ PAGE = r"""<!doctype html>
  .tile .v{font-size:1.1rem;font-weight:700;color:var(--navy);overflow-wrap:anywhere}
  .tile .v.ok{color:var(--ok)}.tile .v.bad{color:var(--bad)}
  .mono{font-family:var(--mono)}
+ .req{color:var(--muted);font-size:.8rem;margin-top:.15rem;max-width:34rem}
+ .items{font-family:var(--mono);font-size:.74rem;color:var(--muted);line-height:1.55;margin-top:.35rem}
+ .items b{color:var(--text);font-weight:600}
  .rl{border:1px solid var(--line);border-radius:10px;margin:.6rem 0;overflow:hidden}
  .rl .row{display:flex;justify-content:space-between;gap:1rem;padding:.45rem .8rem;border-top:1px solid var(--line);font-size:.86rem}
  .rl .row:first-child{border-top:0}
@@ -196,6 +199,17 @@ const S={tab:'design',run:null,runs:[],job:null,steps:[],base:[],text:'',err:'',
 function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e;}
 function btn(txt,cls,fn){const b=el('button',cls,txt);b.onclick=fn;return b;}
 function cell(t){const td=document.createElement('td');if(t instanceof Node)td.append(t);else td.textContent=t==null?'':t;return td;}
+function itemsEl(run){
+  const d=el('div','items');
+  for(const i of (run&&run.items)||[]){const l=el('div');l.append(el('b',null,String(i.type||'').replace(/^google_/,'')),document.createTextNode('  '+(i.name||'')));d.append(l);}
+  return d;
+}
+function runCell(run,withItems){
+  const d=el('div');d.append(el('div','mono',run.run_id));
+  if(run.request)d.append(el('div','req',run.request));
+  if(withItems&&run.items&&run.items.length)d.append(itemsEl(run));
+  return d;
+}
 function costText(run){return run&&run.cost?('USD '+run.cost.low+'-'+run.cost.high+' (cap '+run.cost.cap+')'):'';}
 function showTab(n,noRender){S.tab=n;$('pane1').style.display=n==='delete'?'none':'block';$('pane2').style.display=n==='delete'?'block':'none';
   $('tabD').className='tab'+(n==='design'?' on':'');$('tabY').className='tab'+(n==='deploy'?' on':'');$('tabX').className='tab'+(n==='delete'?' on':'');if(!noRender)render();}
@@ -344,12 +358,15 @@ function panel(){
     const ob=lastStep('observer');
     const t=el('div','tiles');
     t.append(tile('Status','Deployed','ok'),tile('Resources',r.resources),tile('Health',/Status:\W*Healthy/i.test(ob)?'Healthy':(ob?'See details':'Not shown')),tile('Drift',/Drift Detected:\W*(None|false)/i.test(ob)?'None':(ob?'See details':'Not shown')));
-    box.append(t,el('p','note','Running in GCP. Delete it when you are done testing.'),details());
+    box.append(t,el('p','note','Running in GCP. Delete it when you are done testing.'));
+    if(r.request)box.append(el('p','req','Request: '+r.request));
+    if(r.items&&r.items.length)box.append(itemsEl(r));
+    box.append(details());
     const bar=el('div','bar');
     if(!S.delAsk)bar.append(btn('Delete resources','danger',()=>{S.delAsk=true;render();}));
     bar.append(btn('New request','',newRequest));
     box.append(bar);
-    if(S.delAsk){box.append(el('p','note','This permanently deletes every resource of this run in '+r.project+'.'));box.append(confirmRow(r,'Confirm delete','danger',v=>startDelete(r.run_id,v)));}
+    if(S.delAsk){box.append(el('p','note','This permanently deletes the '+((r.items||[]).length||r.resources)+' resources listed above in '+r.project+'.'));box.append(confirmRow(r,'Confirm delete','danger',v=>startDelete(r.run_id,v)));}
     box.append(errLine());return;
   }
   if(v==='partial'){
@@ -386,13 +403,13 @@ function renderRuns(){
   for(const run of S.runs){
     const b=el('span','badge '+(run.status==='applied'?'deployed':(run.status==='partial'?'blocked':run.status)),LABEL[run.status]||run.status);
     const tr=document.createElement('tr');
-    tr.append(cell(run.run_id),cell(b),cell(run.resources),cell(costText(run)),cell(run.status==='destroyed'?'':btn('Open','',()=>selectRun(run.run_id))));
+    tr.append(cell(runCell(run,run.status==='applied'||run.status==='partial')),cell(b),cell(run.resources),cell(costText(run)),cell(run.status==='destroyed'?'':btn('Open','',()=>selectRun(run.run_id))));
     tb.append(tr);
     if(run.status==='applied'||run.status==='partial'){
       deployed++;
       const tr2=document.createElement('tr'),acts=el('div');
       confirmBox2(acts,run);
-      tr2.append(cell(run.run_id),cell(run.resources),cell(costText(run)),cell(acts));tdb.append(tr2);
+      tr2.append(cell(runCell(run,true)),cell(run.resources),cell(costText(run)),cell(acts));tdb.append(tr2);
     }
   }
   if(!deployed){const tr=document.createElement('tr');tr.append(cell('Nothing is deployed right now, so there is nothing to delete.'),cell(''),cell(''),cell(''));tdb.append(tr);}
@@ -468,7 +485,7 @@ async function designOnly(text){
 function confirmBox2(acts,run){
   acts.append(btn('Delete resources','danger',()=>{
     acts.textContent='';
-    acts.append(el('div','note','This permanently DELETES every resource of this run in '+run.project+'.'));
+    acts.append(el('div','note','This permanently DELETES the '+((run.items||[]).length||run.resources)+' resources listed here in '+run.project+'.'));
     const inp=el('input');inp.placeholder='type: '+run.run_id;inp.style.width='15rem';
     const go=btn('Confirm delete','danger',()=>{
       if(inp.value.trim()!==run.run_id){$('status2').className='note run';$('status2').textContent='The text does not match the run id ('+run.run_id+').';return;}

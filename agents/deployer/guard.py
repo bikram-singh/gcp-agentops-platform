@@ -124,5 +124,8 @@ def summarize_plan(plan: dict) -> dict:
         if actions == ["no-op"] or rc.get("mode") == "data":
             continue
         counts[rc.get("type", "?")] = counts.get(rc.get("type", "?"), 0) + 1
-        changes.append({"address": rc.get("address"), "type": rc.get("type"), "actions": actions})
+        after = rc.get("change", {}).get("after") or {}
+        name = after.get("name") or after.get("account_id") or after.get("service") or after.get("role")
+        changes.append({"address": rc.get("address"), "type": rc.get("type"), "actions": actions,
+                        "name": name if isinstance(name, str) else None})
     return {"total": len(changes), "by_type": counts, "changes": changes}

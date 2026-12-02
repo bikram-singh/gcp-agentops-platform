@@ -152,3 +152,18 @@ def test_design_pipeline_has_no_planner():
     a, b = build_design_agent(), build_design_agent()  # fresh clones every call, so two can coexist
     assert [s.name for s in a.sub_agents] == ["architect", "build_and_review", "finops"]
     assert [s.name for s in b.sub_agents] == ["architect", "build_and_review", "finops"]
+
+
+def test_runs_list_shows_what_each_run_created(local):
+    client, base = local
+    d = _planned_run(base, "named")
+    (d / "REQUEST.txt").write_text("A private bucket for logs")
+    s = json.loads((d / "plan_summary.json").read_text())
+    s["resources"] = {"total": 2, "by_type": {}, "changes": [
+        {"address": "google_storage_bucket.logs", "type": "google_storage_bucket", "actions": ["create"], "name": "my-logs"},
+        {"address": "google_service_account.writer", "type": "google_service_account", "actions": ["create"], "name": None}]}
+    (d / "plan_summary.json").write_text(json.dumps(s))
+    run = [r for r in client.get("/api/runs", headers=H).json()["runs"] if r["run_id"] == "named"][0]
+    assert run["request"] == "A private bucket for logs"
+    assert run["items"] == [{"type": "google_storage_bucket", "name": "my-logs"},
+                            {"type": "google_service_account", "name": "writer"}]
