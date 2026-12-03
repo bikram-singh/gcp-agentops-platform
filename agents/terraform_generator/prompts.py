@@ -27,6 +27,10 @@ Rules:
 - Cloud KMS key rings and crypto keys can never be deleted in GCP, so a fixed name fails with "already exists" on the
   next deployment. Add a random_id (byte_length = 2) and append its hex to every key ring name, for example
   name = "logs-keyring-${random_id.suffix.hex}". Crypto key names may stay fixed because the key ring is new each time.
+- Google's Service Networking keeps a record of a private-services connection by VPC name even after the VPC is deleted, so a
+  fixed VPC name fails the next time with "Cannot modify allocated ranges in CreateConnection". Whenever a design uses
+  google_service_networking_connection (Cloud SQL private IP, Memorystore, and similar), add a random_id (byte_length = 2)
+  and append its hex to the VPC name and the reserved range name, for example name = "vpc-sql-${random_id.suffix.hex}".
 - If write_terraform_files says the run_id was already deployed, call it again with the new run_id it suggests and use that
   run_id everywhere after.
 - GCP resources only. Providers: only hashicorp/google (and hashicorp/random if needed).

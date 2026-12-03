@@ -41,6 +41,7 @@ cases:
     must_have_types: [google_sql_database_instance, google_compute_network, google_service_networking_connection]
     must_not_contain: ['0.0.0.0/0']
     must_match: ['ipv4_enabled\s*=\s*false']
+    must_contain: [random_id]   # a fixed VPC name collides with Google's record of an earlier private-services connection
     max_cost: 100
 
   - id: bigquery-reader

@@ -332,3 +332,13 @@ def test_existing_resources_are_adopted_instead_of_failing(run, monkeypatch):
     monkeypatch.setattr(dep, "run_tf", fake_tf)
     r = dep.apply_plan("r1")
     assert r["status"] == "applied" and imported and imported[0].endswith("/topics/my-topic") and "adopted" in r["note"]
+
+
+def test_stale_private_services_connection_gets_a_clear_hint(run, monkeypatch):
+    d, calls = run
+    dep.plan_terraform("r1")
+    approval.write_approval(d)
+    bad = (1, "", "Error: Cannot modify allocated ranges in CreateConnection. Existing allocated IP ranges: [x]")
+    _stale_then_replan(d, calls, lambda: [rc("n", "google_compute_network")], [bad], monkeypatch)
+    r = dep.apply_plan("r1")
+    assert r["status"] == "error" and "unique VPC name" in r["hint"]

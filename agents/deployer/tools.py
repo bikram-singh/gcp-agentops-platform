@@ -315,7 +315,10 @@ def apply_plan(run_id: str) -> dict:
         out = _tail(result)
         low = out.lower()
         resp = {"status": "error", "step": "apply", "output": out}
-        if "alreadyexists" in low or "already exists" in low:
+        if "cannot modify allocated ranges" in low:
+            resp["hint"] = ("Google still holds a private-services connection from an earlier VPC with the same name. "
+                            "Delete this run, then design again: the new design uses a unique VPC name.")
+        elif "alreadyexists" in low or "already exists" in low:
             resp["hint"] = ("A resource with this name already exists outside this run's state (Cloud KMS key rings "
                             "can never be deleted). Design again so the names are unique, or import the resource.")
         return resp
