@@ -23,6 +23,7 @@ free_types:
   - google_bigquery_dataset_iam_member
   - google_artifact_registry_repository_iam_member
   - google_cloud_run_v2_service_iam_member
+  - google_cloud_run_v2_job_iam_member
   - google_secret_manager_secret_version
   - google_secret_manager_secret_iam_member
   - google_kms_key_ring

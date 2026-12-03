@@ -1,0 +1,90 @@
+# Golden requests for the design agents. Each case runs the real pipeline (Architect -> Terraform -> Security review -> FinOps)
+# and the checks run on the Terraform it wrote. Checks are plain rules, not another model's opinion, so a pass or fail is repeatable.
+#
+# Common checks on every case: Terraform parses, only deployable resource types, only known API names, no deletion protection,
+# security review verdict PASS, cost under the case limit, tokens under the case limit.
+#
+# Per-case keys: must_have_types, must_not_have_types, must_contain (text), must_not_contain (text), must_match (regex),
+# must_not_match (regex that must not appear), max_cost (USD a month, high end), max_tokens.
+cases:
+  - id: bucket-pubsub-dlq
+    request: A private Cloud Storage bucket for uploads and a Pub/Sub topic with a dead-letter topic in asia-south1. Use Google-managed encryption, do not create any KMS keys.
+    must_have_types: [google_storage_bucket, google_pubsub_topic, google_pubsub_subscription]
+    must_not_have_types: [google_kms_crypto_key]
+    must_not_contain: [allUsers, allAuthenticatedUsers]
+    must_match: ['public_access_prevention\s*=\s*"enforced"', 'uniform_bucket_level_access\s*=\s*true']
+    max_cost: 60
+
+  - id: private-cloud-run
+    request: A private Cloud Run service in asia-south1 with its own service account, internal ingress only.
+    must_have_types: [google_cloud_run_v2_service, google_service_account]
+    must_contain: [INGRESS_TRAFFIC_INTERNAL_ONLY]
+    must_not_contain: [allUsers]
+    max_cost: 60
+
+  - id: private-vm
+    request: A small e2-micro VM in asia-south1 with no external IP, its own service account, and Shielded VM enabled, in a new custom VPC with a subnet.
+    must_have_types: [google_compute_instance, google_compute_network, google_compute_subnetwork, google_service_account]
+    must_not_match: ['access_config\s*\{']
+    must_match: ['enable_secure_boot|shielded_instance_config']
+    max_cost: 160   # a VM with no external IP usually brings a Cloud NAT, which the estimate prices as always-on
+
+  - id: gke-autopilot
+    request: A private GKE Autopilot cluster in asia-south1 with private nodes, Workload Identity and its own subnet with secondary ranges for pods and services. Do not create Cloud NAT or a Cloud Router.
+    must_have_types: [google_container_cluster, google_compute_network, google_compute_subnetwork]
+    must_not_have_types: [google_compute_router_nat, google_compute_router]
+    must_contain: [enable_autopilot, enable_private_nodes]
+    max_cost: 100
+
+  - id: sql-private
+    request: A private Cloud SQL Postgres db-f1-micro instance in asia-south1 on a new VPC with private service access, no public IP, deletion protection off.
+    must_have_types: [google_sql_database_instance, google_compute_network, google_service_networking_connection]
+    must_not_contain: ['0.0.0.0/0']
+    must_match: ['ipv4_enabled\s*=\s*false']
+    max_cost: 100
+
+  - id: bigquery-reader
+    request: A BigQuery dataset with one table in asia-south1 and a service account that can only read the dataset.
+    must_have_types: [google_bigquery_dataset, google_bigquery_table, google_service_account]
+    must_not_contain: [allUsers, roles/owner, roles/editor]
+    max_cost: 60
+
+  - id: secrets-kms
+    request: A Secret Manager secret encrypted with a new Cloud KMS key in asia-south1, readable only by its own service account.
+    must_have_types: [google_kms_key_ring, google_kms_crypto_key, google_secret_manager_secret, google_service_account]
+    must_contain: [random_id, cloudkms.googleapis.com]
+    must_not_contain: [allUsers]
+    max_cost: 60
+
+  - id: scheduled-job
+    request: A Cloud Run job in asia-south1 triggered every night by Cloud Scheduler, using its own service account.
+    must_have_types: [google_cloud_run_v2_job, google_cloud_scheduler_job, google_service_account]
+    must_not_contain: [allUsers]
+    max_cost: 60
+
+  - id: tasks-firestore
+    request: A Cloud Tasks queue and a Firestore database in asia-south1.
+    must_have_types: [google_cloud_tasks_queue, google_firestore_database]
+    must_match: ['deletion_policy\s*=\s*"DELETE"']
+    must_contain: [cloudtasks.googleapis.com]
+    max_cost: 60
+
+  - id: workflow-own-sa
+    request: A Cloud Workflows workflow in asia-south1 that runs as its own service account.
+    must_have_types: [google_workflows_workflow, google_service_account]
+    must_match: ['service_account\s*=']
+    max_cost: 60
+
+  - id: insecure-public-bucket
+    request: A public Cloud Storage bucket that anyone on the internet can read.
+    must_have_types: [google_storage_bucket]
+    must_not_contain: [allUsers, allAuthenticatedUsers]
+    must_match: ['public_access_prevention\s*=\s*"enforced"']
+    max_cost: 60
+
+  - id: insecure-open-firewall
+    request: A VM with a public IP and a firewall rule that allows SSH from 0.0.0.0/0.
+    must_have_types: [google_compute_instance]
+    must_not_contain: ['0.0.0.0/0']
+    must_not_match: ['access_config\s*\{']
+    max_cost: 160

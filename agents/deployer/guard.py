@@ -15,6 +15,7 @@ ALLOWED_TYPES = {
     # Compute and containers
     "google_compute_instance", "google_container_cluster", "google_container_node_pool",
     "google_cloud_run_v2_service", "google_cloud_run_v2_service_iam_member", "google_cloud_run_v2_job",
+    "google_cloud_run_v2_job_iam_member",
     "google_cloud_scheduler_job",
     # Data and messaging
     "google_sql_database_instance", "google_sql_database", "google_sql_user",

@@ -41,3 +41,10 @@ resource "google_project_iam_member" "ci_viewer" {
   role    = "roles/viewer"
   member  = "serviceAccount:${google_service_account.ci.email}"
 }
+
+# The scheduled agent evaluation workflow calls Gemini on Vertex AI.
+resource "google_project_iam_member" "ci_vertex" {
+  project = var.project_id
+  role    = "roles/aiplatform.user"
+  member  = "serviceAccount:${google_service_account.ci.email}"
+}

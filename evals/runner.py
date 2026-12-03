@@ -1,0 +1,98 @@
+"""Run the design agents on each golden case and score the result. Needs Vertex AI access (ADC or CI workload identity)."""
+from __future__ import annotations
+
+import asyncio
+import json
+import re
+import tempfile
+import time
+import uuid
+from pathlib import Path
+
+from agents.common import config, usage
+
+from .checks import check_design, load_cases
+
+_RUN_ID = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")  # same rule as the platform
+
+
+async def _design(request: str) -> dict:
+    from google.adk.runners import Runner
+    from google.adk.sessions import InMemorySessionService
+    from google.genai import types
+
+    from agents.orchestrator.design import build_design_agent
+
+    sessions = InMemorySessionService()
+    sid = uuid.uuid4().hex
+    await sessions.create_session(app_name="agentops-evals", user_id="eval", session_id=sid)
+    runner = Runner(agent=build_design_agent(), app_name="agentops-evals", session_service=sessions)
+    meter = usage.Meter(config.MODEL)
+    said: dict[str, str] = {}
+    msg = types.Content(role="user", parts=[types.Part(text=request)])
+    async for event in runner.run_async(user_id="eval", session_id=sid, new_message=msg):
+        meter.add(event)
+        if event.content and event.content.parts:
+            text = "".join(p.text or "" for p in event.content.parts).strip()
+            if text:
+                said[event.author] = text
+    return {**meter.summary(), "said": said}
+
+
+def run_case(case: dict, output_root: Path, loop: asyncio.AbstractEventLoop | None = None) -> dict:
+    out = output_root / case["id"]
+    out.mkdir(parents=True, exist_ok=True)
+    config.OUTPUT_DIR = str(out)
+    from agents.terraform_generator import tools as generator_tools
+
+    generator_tools.OUTPUT_DIR = str(out)  # the generator copies the setting at import time, so point it at this case's folder too
+    started = time.time()
+    try:
+        used = loop.run_until_complete(_design(case["request"])) if loop else asyncio.run(_design(case["request"]))
+    except Exception as exc:  # noqa: BLE001 - a crashed case is a failed case, not a crashed suite
+        return {"id": case["id"], "passed": False, "failures": [f"agents failed: {type(exc).__name__}: {str(exc)[:200]}"],
+                "facts": {}, "seconds": round(time.time() - started, 1), "usage": {}}
+    said = used.pop("said", {})
+    dirs = [d for d in out.iterdir() if d.is_dir() and _RUN_ID.match(d.name)]
+    # An agent that retries under a new run id leaves older folders behind, so use the newest folder that holds Terraform.
+    with_tf = [d for d in dirs if any(d.glob("*.tf"))]
+    if not with_tf:
+        why = "the agents wrote no Terraform" + (f" (folders: {', '.join(d.name for d in dirs)})" if dirs else "")
+        tail = (said.get("terraform_generator") or said.get("security_reviewer") or "")[:300].replace("\n", " ")
+        return {"id": case["id"], "passed": False, "failures": [why + (f"; generator said: {tail}" if tail else "")], "facts": {},
+                "seconds": round(time.time() - started, 1), "usage": used}
+    run_dir = max(with_tf, key=lambda d: max(f.stat().st_mtime for f in d.glob("*.tf")))
+    result = check_design(case, run_dir, used.get("total_tokens"))
+    return {"id": case["id"], **result, "seconds": round(time.time() - started, 1), "usage": used}
+
+
+def run_suite(only: list[str] | None = None) -> list[dict]:
+    cases = [c for c in load_cases() if not only or c["id"] in only]
+    root = Path(tempfile.mkdtemp(prefix="agentops-evals-"))
+    # One event loop for the whole suite: closing a loop per case makes the Google client print harmless 'Event loop is closed' errors.
+    loop = asyncio.new_event_loop()
+    try:
+        return [run_case(c, root, loop) for c in cases]
+    finally:
+        loop.run_until_complete(loop.shutdown_asyncgens())
+        loop.close()
+
+
+def report(results: list[dict]) -> str:
+    passed = sum(1 for r in results if r["passed"])
+    usd = sum((r.get("usage") or {}).get("usd", 0) for r in results)
+    toks = sum((r.get("usage") or {}).get("total_tokens", 0) for r in results)
+    lines = [f"## Agent evaluation: {passed}/{len(results)} passed",
+             f"Model calls cost about USD {usd:.2f} ({toks:,} tokens).", "",
+             "| Case | Result | Cost / month | Tokens | Seconds | Problems |", "|---|---|---|---|---|---|"]
+    for r in results:
+        f = r.get("facts") or {}
+        lines.append(f"| {r['id']} | {'PASS' if r['passed'] else 'FAIL'} | {f.get('cost_high', '')} | "
+                     f"{(r.get('usage') or {}).get('total_tokens', '')} | {r.get('seconds')} | {'; '.join(r['failures'])[:300]} |")
+    return "\n".join(lines) + "\n"
+
+
+def save(results: list[dict], directory: Path) -> None:
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / "results.json").write_text(json.dumps(results, indent=2), encoding="utf-8")
+    (directory / "report.md").write_text(report(results), encoding="utf-8")

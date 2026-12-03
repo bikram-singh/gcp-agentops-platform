@@ -213,3 +213,38 @@ def test_design_is_written_to_the_audit_trail(local, monkeypatch):
     assert (base / "new-run" / "REQUEST.txt").read_text() == "A private bucket for logs"
     rows = client.get("/api/audit", headers=H).json()["rows"]
     assert rows[0]["event"] == "designed" and rows[0]["details"]["request"] == "A private bucket for logs"
+
+
+def test_remove_run_only_when_nothing_is_deployed(local):
+    c, base = local
+    d = _planned_run(base, "old")
+    _planned_run(base, "live")
+    (base / "live" / "APPLIED.json").write_text("{}")
+    assert c.post("/api/actions/live/remove", headers=H).status_code == 409
+    assert (base / "live").exists()
+    assert c.post("/api/actions/old/remove", headers=H).json() == {"removed": "old"}
+    assert not d.exists()
+
+
+def test_remove_finished_keeps_live_runs(local):
+    c, base = local
+    _planned_run(base, "gone")
+    (base / "gone" / "DESTROYED.json").write_text("{}")
+    _planned_run(base, "live")
+    (base / "live" / "APPLIED.json").write_text("{}")
+    r = c.post("/api/actions/remove-finished", headers=H).json()
+    assert r["removed"] == ["gone"] and (base / "live").exists() and not (base / "gone").exists()
+
+
+def test_tested_requests_come_from_applied_runs_and_survive_removal(local):
+    from ui import actions
+
+    c, base = local
+    d = _planned_run(base, "good")
+    (d / "REQUEST.txt").write_text("A  Cloud Tasks queue\nin asia-south1")
+    (d / "APPLIED.json").write_text("{}")
+    actions._remember_tested(d)
+    (d / "DESTROYED.json").write_text("{}")
+    (d / "APPLIED.json").unlink()
+    assert c.post("/api/actions/good/remove", headers=H).status_code == 200
+    assert c.get("/api/tested", headers=H).json()["requests"] == ["A Cloud Tasks queue in asia-south1"]

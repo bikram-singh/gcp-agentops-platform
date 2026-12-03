@@ -9,3 +9,5 @@ output/
 API_Key.txt
 tfplan
 *.tfplan
+
+evals/results/

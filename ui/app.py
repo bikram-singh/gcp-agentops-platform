@@ -83,8 +83,9 @@ PAGE = r"""<!doctype html>
  textarea{height:110px;resize:vertical}
  textarea:focus,input:focus{border-color:var(--blue);box-shadow:0 0 0 3px rgba(31,95,207,.15);background:#fff}
  ::placeholder{color:#97a3bd}
- .chips{display:flex;flex-wrap:wrap;gap:.4rem;margin:.7rem 0 .2rem}
- .chip{font:inherit;font-size:.8rem;color:var(--navy);background:#eaf0fc;border:1px solid #cfdcf6;border-radius:99px;padding:.3rem .75rem;cursor:pointer;margin:0;transition:.15s}
+ .chips{display:flex;flex-wrap:wrap;gap:.3rem;margin:.7rem 0 .2rem}
+ .chip{font:inherit;font-size:.74rem;color:var(--navy);background:#eaf0fc;border:1px solid #cfdcf6;border-radius:99px;padding:.22rem .65rem;cursor:pointer;margin:0;transition:.15s}
+ .chip.tested{background:#e6f4ea;border-color:#b7dfc1;color:#146c2e}
  .chip:hover{background:var(--blue);color:#fff;border-color:var(--blue)}
  button{font:inherit;cursor:pointer;margin:.2rem .35rem .2rem 0;border-radius:10px;padding:.45rem 1rem;border:1px solid var(--line);background:#fff;color:var(--text);transition:.15s}
  button:hover:not(:disabled){filter:brightness(.96)}
@@ -174,7 +175,7 @@ PAGE = r"""<!doctype html>
 <div id="out"></div>
 <details id="runsbox" class="card" style="display:none">
 <summary>Earlier runs</summary>
-<p class="note" style="margin:.5rem 0 0">Open a run to continue from where it stopped. Cost is a monthly worst case, not what a short test costs.</p>
+<p class="note" style="margin:.5rem 0 0"><button id="rmfin" class="secondary" style="float:right">Remove finished runs</button>Open a run to continue from where it stopped, or use its request again. Remove clears a run that holds nothing in GCP. Cost is a monthly worst case, not what a short test costs.</p>
 <table><thead><tr><th>Run</th><th>Status</th><th>Resources</th><th>Cost / month</th><th></th></tr></thead><tbody id="runs"></tbody></table>
 </details>
 </div>
@@ -206,9 +207,19 @@ const EXAMPLES=[
  ['Private Cloud Run','A private Cloud Run service in asia-south1 with its own service account, internal ingress only.'],
  ['Private VM','A small e2-micro VM in asia-south1 with no external IP, its own service account, and Shielded VM enabled, in a new custom VPC with a subnet.'],
  ['GKE Autopilot','A private GKE Autopilot cluster in asia-south1 with private nodes, Workload Identity and its own subnet with secondary ranges for pods and services. Do not create Cloud NAT or a Cloud Router.'],
- ['Insecure ask (should be fixed)','A public Cloud Storage bucket that anyone on the internet can read.']];
+ ['Cloud SQL','A private Cloud SQL Postgres db-f1-micro instance in asia-south1 on a new VPC with private service access, no public IP, deletion protection off.'],
+ ['BigQuery','A BigQuery dataset with one table in asia-south1 and a service account that can only read the dataset.'],
+ ['Secrets + KMS','A Secret Manager secret encrypted with a new Cloud KMS key in asia-south1, readable only by its own service account.'],
+ ['Scheduled job','A Cloud Run job in asia-south1 triggered every night by Cloud Scheduler, using its own service account.'],
+ ['Artifact Registry','A private Docker Artifact Registry repository in asia-south1 with a service account that can only pull images.'],
+ ['Tasks + Firestore','A Cloud Tasks queue and a Firestore database in asia-south1.'],
+ ['Workflow','A Cloud Workflows workflow in asia-south1 that runs as its own service account.'],
+ ['Alerts + logs','A log sink to a new BigQuery dataset and a monitoring email notification channel with an alert policy, in asia-south1.'],
+ ['Private DNS','A private Cloud DNS zone for internal.example.com attached to a new custom VPC with an A record.'],
+ ['Insecure: public bucket','A public Cloud Storage bucket that anyone on the internet can read.'],
+ ['Insecure: open firewall','A VM with a public IP and a firewall rule that allows SSH from 0.0.0.0/0.']];
 let actions=false;
-const S={tab:'design',run:null,runs:[],job:null,steps:[],base:[],text:'',err:'',detOpen:false,focus:null,delAsk:false};
+const S={tested:[],tab:'design',run:null,runs:[],job:null,steps:[],base:[],text:'',err:'',detOpen:false,focus:null,delAsk:false};
 function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e;}
 function btn(txt,cls,fn){const b=el('button',cls,txt);b.onclick=fn;return b;}
 function cell(t){const td=document.createElement('td');if(t instanceof Node)td.append(t);else td.textContent=t==null?'':t;return td;}
@@ -273,6 +284,7 @@ function costText(run){return run&&run.cost?('USD '+run.cost.low+'-'+run.cost.hi
 function showTab(n,noRender){S.tab=n;$('pane1').style.display=(n==='delete'||n==='audit')?'none':'block';$('pane2').style.display=n==='delete'?'block':'none';$('pane3').style.display=n==='audit'?'block':'none';
   $('tabD').className='tab'+(n==='design'?' on':'');$('tabY').className='tab'+(n==='deploy'?' on':'');$('tabX').className='tab'+(n==='delete'?' on':'');$('tabA').className='tab'+(n==='audit'?' on':'');
   if(n==='audit')loadAudit();if(!noRender)render();}
+$('rmfin').onclick=removeFinished;
 $('tabD').onclick=()=>showTab('design');$('tabY').onclick=()=>showTab('deploy');$('tabX').onclick=()=>showTab('delete');$('tabA').onclick=()=>showTab('audit');
 const DEPLOY_VIEWS=['planned','approved','deploying','applied','partial','deleting','destroyed'];
 function tabOf(v){return DEPLOY_VIEWS.indexOf(v)>=0?'deploy':'design';}
@@ -360,7 +372,11 @@ function panel(){
     const ta=el('textarea');ta.id='req';ta.placeholder='e.g. A private Cloud SQL Postgres instance with a VPC in asia-south1';ta.value=S.text;ta.oninput=()=>{S.text=ta.value;};
     box.append(ta);
     const chips=el('div','chips');
-    for(const [l,t] of EXAMPLES){chips.append(btn(l,'chip',()=>{S.text=t;ta.value=t;ta.focus();}));}
+    for(const [l,t] of EXAMPLES){
+      const ok=S.tested.indexOf(t.split(/\s+/).join(' '))>=0;
+      const c=btn((ok?'\u2713 ':'')+l,'chip'+(ok?' tested':''),()=>{S.text=t;ta.value=t;ta.focus();});
+      if(ok)c.title='Deployed successfully before';chips.append(c);}
+    chips.append(el('span','note','\u2713 = deployed successfully before'));
     box.append(chips);
     const bar=el('div','bar');
     bar.append(btn(actions?'Design':'Design & plan','primary',startDesign));
@@ -462,13 +478,29 @@ function bridge(box,v,r,toDeploy){
   box.append(el('p','note',r?'This run is not ready to deploy ('+(LABEL[r.status]||r.status)+'). Finish the Design steps first.':'Design and plan something first, then come back here to approve and deploy.'));
   const bar=el('div','bar');bar.append(btn('Back to Design','primary',()=>showTab('design')));box.append(bar);
 }
+function runButtons(run){
+  const d=el('div','bar');
+  if(run.status!=='destroyed')d.append(btn('Open','',()=>selectRun(run.run_id)));
+  if(run.request)d.append(btn('Use again','',()=>{newRequest();S.text=run.request;render();window.scrollTo({top:0,behavior:'smooth'});}));
+  if(['destroyed','designed','blocked','stale','planned','approved'].indexOf(run.status)>=0){
+    let ask=false;const b=btn('Remove','',async()=>{
+      if(!ask){ask=true;b.textContent='Click again to remove';return;}
+      try{await post('/api/actions/'+run.run_id+'/remove');if(S.run&&S.run.run_id===run.run_id)S.run=null;await loadRuns();render();}
+      catch(e){S.err=String(e.message||e);render();}
+    });d.append(b);
+  }
+  return d;
+}
+async function removeFinished(){
+  try{await post('/api/actions/remove-finished');await loadRuns();render();}catch(e){S.err=String(e.message||e);render();}
+}
 function renderRuns(){
   const tb=$('runs'),tdb=$('tdruns');tb.textContent='';tdb.textContent='';
   let deployed=0;
   for(const run of S.runs){
     const b=el('span','badge '+(run.status==='applied'?'deployed':(run.status==='partial'?'blocked':run.status)),LABEL[run.status]||run.status);
     const tr=document.createElement('tr');
-    tr.append(cell(runCell(run,run.status==='applied'||run.status==='partial')),cell(b),cell(run.resources),cell(costText(run)),cell(run.status==='destroyed'?'':btn('Open','',()=>selectRun(run.run_id))));
+    tr.append(cell(runCell(run,run.status==='applied'||run.status==='partial')),cell(b),cell(run.resources),cell(costText(run)),cell(runButtons(run)));
     tb.append(tr);
     if(run.status==='applied'||run.status==='partial'){
       deployed++;
@@ -492,6 +524,7 @@ async function post(path,body){
 async function loadRuns(){
   const r=await fetch('/api/runs',{headers:H});if(!r.ok)return;
   S.runs=(await r.json()).runs;
+  try{const t=await fetch('/api/tested',{headers:H});if(t.ok)S.tested=(await t.json()).requests||[];}catch(e){}
   if(S.run){const f=S.runs.find(x=>x.run_id===S.run.run_id);if(f)S.run=f;}
 }
 async function refreshRun(id){await loadRuns();S.run=S.runs.find(x=>x.run_id===id)||S.run;S.err='';S.delAsk=false;autoTab();render();}

@@ -7,7 +7,7 @@ Each type has a security rule, a sandbox-destroy rule where needed, and a cost e
 |---|---|---|
 | Networking | VPC, subnets, firewall, router, Cloud NAT, VPC access connector, DNS zone and records, internal addresses | No 0.0.0.0/0 ingress, no external IPs, public DNS zones warn |
 | Compute | Compute Engine VM | No external IP, own service account, shielded VM warns, deletion protection off |
-| Containers | GKE cluster and node pool, Cloud Run service and job, Cloud Scheduler | GKE nodes must be private, Workload Identity, Cloud Run internal ingress, deletion protection off |
+| Containers | GKE cluster and node pool, Cloud Run service and job (with invoker permissions), Cloud Scheduler | GKE nodes must be private, Workload Identity, Cloud Run internal ingress, deletion protection off |
 | Data | Cloud SQL, Cloud Storage, BigQuery dataset and table, Artifact Registry | SQL private IP only, bucket UBLA and public access prevention, deletion protection off on tables |
 | Messaging | Pub/Sub topic and subscription | Roles for service accounts only |
 | Orchestration | Workflows, Cloud Tasks queue, Eventarc trigger | Workflows and Eventarc should use their own service account |

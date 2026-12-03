@@ -18,6 +18,7 @@ import asyncio
 import json
 import os
 import re
+import shutil
 import threading
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -197,6 +198,55 @@ def warn_hours() -> float:
         return 1.0
 
 
+def _tested_file() -> Path:
+    return Path(config.OUTPUT_DIR) / "tested.json"
+
+
+def _norm(text: str) -> str:
+    return " ".join((text or "").split())
+
+
+def _remember_tested(d: Path) -> None:
+    """Keep the request text of a run that deployed, so the example chips can show a tick even after the run is removed."""
+    req = d / "REQUEST.txt"
+    if run_status(d) != "applied" or not req.exists():
+        return
+    items = tested_requests()
+    text = _norm(req.read_text(encoding="utf-8"))
+    if text and text not in items:
+        items.append(text)
+        _tested_file().write_text(json.dumps(items), encoding="utf-8")
+
+
+def tested_requests() -> list[str]:
+    """Requests that have deployed successfully: the saved list plus runs the audit trail shows as applied."""
+    out: list[str] = []
+    try:
+        out = [str(x) for x in json.loads(_tested_file().read_text(encoding="utf-8"))]
+    except (OSError, ValueError):
+        pass
+    log = Path(config.OUTPUT_DIR) / "audit.jsonl"
+    if log.exists():
+        for line in log.read_text(encoding="utf-8").splitlines():
+            try:
+                row = json.loads(line)
+            except ValueError:
+                continue
+            if row.get("event") == "applied" and _RUN_ID.match(str(row.get("run_id", ""))):
+                req = Path(config.OUTPUT_DIR) / row["run_id"] / "REQUEST.txt"
+                if req.exists():
+                    text = _norm(req.read_text(encoding="utf-8"))
+                    if text and text not in out:
+                        out.append(text)
+    return out
+
+
+@router.get("/api/tested")
+def tested(request: Request) -> dict:
+    _guard(request)
+    return {"requests": tested_requests()}
+
+
 @router.get("/api/audit")
 def audit_log(request: Request, limit: int = 100) -> dict:
     """Newest first. Read from the local audit trail (the same rows are also written to BigQuery)."""
@@ -360,6 +410,7 @@ def deploy(run_id: str, request: Request) -> dict:
         u = j.get("usage") or {}
         _save_usage(d, "deploy", u)
         audit.record("agent_usage", run_id, step="deploy", tokens=u.get("total_tokens"), usd=u.get("usd"))
+        _remember_tested(d)
 
     return {"job_id": _start_job("deploy", f"Deploy and verify {run_id}", work, who)}
 
@@ -391,6 +442,40 @@ def teardown(run_id: str, body: ConfirmBody, request: Request) -> dict:
             raise RuntimeError(res.get("reason", "destroy failed"))
 
     return {"job_id": _start_job("teardown", f"Destroy {run_id}", work, who)}
+
+
+_REMOVABLE = ("destroyed", "designed", "blocked", "stale", "planned", "approved")
+
+
+@router.post("/api/actions/{run_id}/remove")
+def remove_run(run_id: str, request: Request) -> dict:
+    """Remove the files of a run that holds nothing in GCP. Deployed and partly deployed runs must be deleted first."""
+    who = _guard(request)
+    d = _run_dir(run_id)
+    status = run_status(d)
+    if status not in _REMOVABLE:
+        raise HTTPException(409, f"Run is '{status}'. Delete its resources first, then remove it.")
+    if _LOCK.locked():
+        raise HTTPException(409, "Another job is still running. Wait for it to finish.")
+    shutil.rmtree(d, ignore_errors=True)
+    audit.record("run_removed", run_id, by=who, was=status)
+    return {"removed": run_id}
+
+
+@router.post("/api/actions/remove-finished")
+def remove_finished(request: Request) -> dict:
+    """Remove every run that holds nothing in GCP (deleted, blocked, designed only)."""
+    who = _guard(request)
+    if _LOCK.locked():
+        raise HTTPException(409, "Another job is still running. Wait for it to finish.")
+    gone = []
+    for r in list_runs():
+        if r["status"] in ("destroyed", "designed", "blocked", "stale"):
+            shutil.rmtree(_run_dir(r["run_id"]), ignore_errors=True)
+            gone.append(r["run_id"])
+    if gone:
+        audit.record("runs_removed", "-", by=who, count=len(gone))
+    return {"removed": gone}
 
 
 def start_reaper() -> None:
