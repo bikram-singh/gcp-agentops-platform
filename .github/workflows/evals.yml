@@ -44,6 +44,14 @@ jobs:
           AGENTOPS_SANDBOX_PROJECT: gcp-agentops-sandbox
           AGENTOPS_LIVE_PRICING: "false"
         run: python -m scripts.run_evals --cases "${{ github.event.inputs.cases }}"
+      - name: Publish the result so the UI can show it
+        if: always()
+        continue-on-error: true
+        env:
+          EVAL_BUCKET: gcp-agentops-platform-agentops-ui-data
+        run: |
+          test -f evals/results/summary.json || exit 0
+          gcloud storage cp evals/results/summary.json "gs://${EVAL_BUCKET}/evals/$(date -u +%Y%m%dT%H%M%SZ)-${GITHUB_RUN_ID}.json"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

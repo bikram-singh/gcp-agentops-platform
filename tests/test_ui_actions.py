@@ -248,3 +248,16 @@ def test_tested_requests_come_from_applied_runs_and_survive_removal(local):
     (d / "APPLIED.json").unlink()
     assert c.post("/api/actions/good/remove", headers=H).status_code == 200
     assert c.get("/api/tested", headers=H).json()["requests"] == ["A Cloud Tasks queue in asia-south1"]
+
+
+def test_quality_tile_reads_the_newest_evaluation(local, monkeypatch):
+    c, base = local
+    ev = base / "evals"
+    monkeypatch.setenv("AGENTOPS_EVALS_DIR", str(ev))
+    assert c.get("/api/quality").json() == {}
+    ev.mkdir()
+    (ev / "20261203T100000Z-1.json").write_text(json.dumps({"at": "a", "passed": 8, "total": 12, "usd": 1.3}))
+    (ev / "20261203T200000Z-2.json").write_text(json.dumps({"at": "b", "passed": 12, "total": 12, "usd": 1.7, "run_url": "u"}))
+    (ev / "20261204T000000Z-3.json").write_text("not json")
+    q = c.get("/api/quality").json()
+    assert q["passed"] == 12 and q["total"] == 12 and q["run_url"] == "u"

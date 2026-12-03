@@ -48,3 +48,15 @@ resource "google_project_iam_member" "ci_vertex" {
   role    = "roles/aiplatform.user"
   member  = "serviceAccount:${google_service_account.ci.email}"
 }
+
+# The evaluation workflow leaves a small result file in the UI's bucket (evals/ only, create-only), and the UI shows it.
+resource "google_storage_bucket_iam_member" "ci_eval_results" {
+  bucket = google_storage_bucket.ui_data.name
+  role   = "roles/storage.objectCreator"
+  member = "serviceAccount:${google_service_account.ci.email}"
+
+  condition {
+    title      = "evals-prefix-only"
+    expression = "resource.name.startsWith(\"projects/_/buckets/${google_storage_bucket.ui_data.name}/objects/evals/\")"
+  }
+}

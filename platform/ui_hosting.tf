@@ -139,6 +139,10 @@ resource "google_cloud_run_v2_service" "ui" {
         value = google_storage_bucket.ui_data.name
       }
       env {
+        name  = "AGENTOPS_EVALS_DIR"
+        value = "/data/evals"
+      }
+      env {
         name  = "AGENTOPS_TF_LOCAL_DIR"
         value = "/tmp/tf"
       }

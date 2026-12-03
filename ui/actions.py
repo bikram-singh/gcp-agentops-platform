@@ -241,6 +241,24 @@ def tested_requests() -> list[str]:
     return out
 
 
+def evals_dir() -> Path:
+    return Path(os.getenv("AGENTOPS_EVALS_DIR") or Path(config.OUTPUT_DIR).parent / "evals")
+
+
+@router.get("/api/quality")
+def quality() -> dict:
+    """The newest agent-evaluation result that CI left in storage, or {} when there is none yet."""
+    files = sorted(evals_dir().glob("*.json"))
+    for f in reversed(files):
+        try:
+            data = json.loads(f.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(data, dict) and "passed" in data and "total" in data:
+            return {k: data.get(k) for k in ("at", "passed", "total", "usd", "tokens", "sha", "run_url", "cases")}
+    return {}
+
+
 @router.get("/api/tested")
 def tested(request: Request) -> dict:
     _guard(request)

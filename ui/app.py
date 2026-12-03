@@ -168,6 +168,7 @@ PAGE = r"""<!doctype html>
  <div class="box" style="--c:#0f8a8a"><div class="t">Deploy</div><div class="r" id="ch_deploy"></div></div>
 </div>
 <div id="modebanner"></div>
+<div id="qualitytile" class="banner" style="display:none"></div>
 <div id="livebanner" class="livebanner" style="display:none"></div>
 <div class="tabs"><button id="tabD" class="tab on">Design</button><button id="tabY" class="tab">Deploy</button><button id="tabX" class="tab">Delete resources <span id="tdcount"></span></button><button id="tabA" class="tab">Audit</button></div>
 <div id="pane1">
@@ -620,6 +621,11 @@ async function del2(id,confirm){
   else{$('phasebar').style.display='none';$('tabY').style.display='none';$('tabX').style.display='none';$('tabA').style.display='none';
     const b=$('modebanner');b.className='banner';b.textContent='Design-only mode: designs, reviews and costs. To deploy, run this UI on your machine with AGENTOPS_UI_ACTIONS=true.';}
   render();
+  try{const q=await (await fetch('/api/quality')).json();
+    if(q&&q.total){const t=$('qualitytile'),ok=q.passed===q.total,d=new Date(q.at);
+      t.style.display='flex';t.style.borderColor=ok?'#cfe3d4':'#f0d9a8';t.style.background=ok?'#eef8f0':'#fdf6e6';
+      t.textContent='Agent quality: '+q.passed+' of '+q.total+' evaluation cases passed on '+d.toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})+' (model cost USD '+Number(q.usd||0).toFixed(2)+'). ';
+      if(q.run_url){const a=document.createElement('a');a.href=q.run_url;a.target='_blank';a.rel='noopener';a.textContent='View the run';t.appendChild(a);}}}catch(e){}
   setInterval(()=>{if(actions)renderBanner();},60000);
 })();
 </script></div></body></html>"""

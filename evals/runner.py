@@ -3,11 +3,13 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import re
 import shutil
 import tempfile
 import time
 import uuid
+from datetime import datetime, timezone
 from pathlib import Path
 
 from agents.common import config, usage
@@ -96,10 +98,23 @@ def report(results: list[dict]) -> str:
     return "\n".join(lines) + "\n"
 
 
+def summary(results: list[dict]) -> dict:
+    """A small record of one suite run. CI copies it to the UI's storage so the UI can show the latest result."""
+    server, repo, run = os.getenv("GITHUB_SERVER_URL"), os.getenv("GITHUB_REPOSITORY"), os.getenv("GITHUB_RUN_ID")
+    return {"at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "passed": sum(1 for r in results if r["passed"]), "total": len(results),
+            "usd": round(sum((r.get("usage") or {}).get("usd", 0) for r in results), 2),
+            "tokens": sum((r.get("usage") or {}).get("total_tokens", 0) for r in results),
+            "cases": [{"id": r["id"], "passed": r["passed"]} for r in results],
+            "sha": (os.getenv("GITHUB_SHA") or "")[:7],
+            "run_url": f"{server}/{repo}/actions/runs/{run}" if server and repo and run else ""}
+
+
 def save(results: list[dict], directory: Path) -> None:
     directory.mkdir(parents=True, exist_ok=True)
     (directory / "results.json").write_text(json.dumps(results, indent=2), encoding="utf-8")
     (directory / "report.md").write_text(report(results), encoding="utf-8")
+    (directory / "summary.json").write_text(json.dumps(summary(results), indent=2), encoding="utf-8")
     if LAST_ROOT and LAST_ROOT.exists():  # the generated Terraform, so a failed case can be read instead of guessed at
         shutil.copytree(LAST_ROOT, directory / "generated", dirs_exist_ok=True,
                         ignore=shutil.ignore_patterns("*.tfstate*", ".terraform", "tfplan"))
