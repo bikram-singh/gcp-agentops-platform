@@ -16,9 +16,14 @@ sys.exit(1)
 
 
 def fake_exe(tmp_path, monkeypatch, body=None):
-    exe = tmp_path / "fake-checkov"
-    exe.write_text((body or FAKE).format(py=sys.executable))
-    exe.chmod(exe.stat().st_mode | stat.S_IEXEC)
+    script = tmp_path / "fake_checkov.py"
+    script.write_text((body or FAKE).format(py=sys.executable))
+    if sys.platform == "win32":  # a shebang script cannot run on Windows, so go through a .cmd wrapper
+        exe = tmp_path / "fake-checkov.cmd"
+        exe.write_text(f'@"{sys.executable}" "{script}" %*\r\n')
+    else:
+        exe = script
+        exe.chmod(exe.stat().st_mode | stat.S_IEXEC)
     monkeypatch.setenv("AGENTOPS_CHECKOV", str(exe))
     return exe
 
