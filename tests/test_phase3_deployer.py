@@ -291,6 +291,18 @@ def test_transient_google_errors_are_retried(run, monkeypatch):
     assert r["status"] == "applied" and calls.count("apply") == 2 and "retried 1" in r["note"]
 
 
+def test_a_blocked_retry_is_explained(run, monkeypatch):
+    d, calls = run
+    dep.plan_terraform("r1")
+    approval.write_approval(d)
+    monkeypatch.setattr(dep, "TRANSIENT_WAIT_SECONDS", 0)
+    flaky = (1, "", "Error: Error retrieving IAM policy for pubsub subscription \"x\": Error 404: Resource not found")
+    _stale_then_replan(d, calls, lambda: [rc("n", "google_compute_network")], [flaky], monkeypatch)
+    monkeypatch.setattr(dep, "_replan_within_approval", lambda *a, **k: (None, "it contains changes that were not approved: x."))
+    r = dep.apply_plan("r1")
+    assert r["status"] == "error" and "retry could not run" in r["retry_note"] and "not approved" in r["retry_note"]
+
+
 def test_real_errors_are_not_retried(run, monkeypatch):
     d, calls = run
     dep.plan_terraform("r1")

@@ -130,3 +130,25 @@ def test_provider_allowlist(tmp_path):
     bad = 'terraform {\n required_providers {\n evil = {\n source = "evil/evil"\n }\n }\n}\n'
     assert "PROVIDER-ALLOWLIST" not in ids(run(tmp_path, ok))
     assert "PROVIDER-ALLOWLIST" in ids(run(tmp_path, bad), "FAIL")
+
+
+TYPED_NAME = '''
+resource "google_pubsub_topic" "t" { name = "uploads-topic" }
+resource "google_pubsub_subscription" "s" {
+  name  = "uploads-sub"
+  topic = google_pubsub_topic.t.name
+}
+resource "google_pubsub_subscription_iam_member" "m" {
+  subscription = "uploads-sub"
+  role         = "roles/pubsub.subscriber"
+  member       = "serviceAccount:x@y.iam.gserviceaccount.com"
+}
+'''
+
+
+def test_typed_name_iam_target_is_flagged_and_reference_is_not(tmp_path):
+    r = run(tmp_path, TYPED_NAME)
+    assert "IAM-LITERAL-TARGET" in {f["rule"] for f in r["findings"]} and r["verdict"] == "FIX"
+    (tmp_path / "main.tf").write_text(TYPED_NAME.replace('subscription = "uploads-sub"', "subscription = google_pubsub_subscription.s.name"))
+    r2 = rules.review_directory(tmp_path)
+    assert "IAM-LITERAL-TARGET" not in {f["rule"] for f in r2["findings"]}

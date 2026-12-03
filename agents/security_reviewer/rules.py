@@ -5,6 +5,7 @@ severity: FAIL (blocks, generator must fix) or WARN (reported, should be address
 """
 from __future__ import annotations
 
+import re
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Callable
@@ -356,10 +357,39 @@ def rule_firestore(resources):
             for r in _of(resources, "google_firestore_database") if str(attr(r.body, "deletion_policy", "ABANDON")) != "DELETE"]
 
 
+_IAM_TARGETS = ("topic", "subscription", "bucket", "dataset_id", "secret_id", "repository", "service_account_id", "name")
+_OWN_NAMES = ("name", "bucket", "account_id", "dataset_id", "secret_id", "repository_id", "topic_id", "subscription_id")
+_REF = re.compile(r"google_[a-z0-9_]+\.[a-z0-9_]+")
+
+
+def rule_literal_iam_targets(resources):
+    """An IAM member that names its target as a string instead of referencing it runs in parallel with the target's
+    creation and fails with 404. Only targets that this same config creates are flagged."""
+    created = {}
+    for r in resources:
+        if r.type.endswith(("_iam_member", "_iam_binding")):
+            continue
+        for key in _OWN_NAMES:
+            v = attr(r.body, key)
+            if isinstance(v, str) and v:
+                created.setdefault(v.rsplit("/", 1)[-1], r.addr)
+    out = []
+    for r in resources:
+        if not r.type.endswith(("_iam_member", "_iam_binding")):
+            continue
+        for key in _IAM_TARGETS:
+            v = attr(r.body, key)
+            if isinstance(v, str) and not _REF.search(v) and v.rsplit("/", 1)[-1] in created:
+                out.append(Finding("IAM-LITERAL-TARGET", "FAIL", r.addr,
+                                   f'{key} is the typed name "{v}" of {created[v.rsplit("/", 1)[-1]]}, so Terraform cannot order them.',
+                                   f"Set {key} = {created[v.rsplit('/', 1)[-1]]}.<attribute> so the IAM member waits for it."))
+    return out
+
+
 RULES: list[Rule] = [rule_gcp_only, rule_sql_private, rule_sql_peering, rule_open_cidr, rule_public_iam, rule_primitive_roles,
                      rule_sa_key, rule_bucket, rule_hardcoded_secret, rule_run_ingress, rule_cmek, rule_labels,
                      rule_hardcoded_project, rule_gke, rule_vm, rule_external_address, rule_dns_private,
-                     rule_runs_as_own_sa, rule_firestore]
+                     rule_runs_as_own_sa, rule_firestore, rule_literal_iam_targets]
 
 
 def review_directory(directory: Path) -> dict:

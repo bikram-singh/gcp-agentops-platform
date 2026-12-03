@@ -59,6 +59,11 @@ Per-service rules (the security reviewer and the deploy guard enforce these):
   limited to the VPC range. Standard clusters need workload_identity_config and a node pool with its own service account.
 - Compute Engine: no external IP (no access_config), its own service account, shielded_instance_config, deletion_protection = var.deletion_protection.
 - Pub/Sub: a topic plus subscription(s); grant roles to service accounts only.
+- Ordering: every *_iam_member / *_iam_binding must point at its target by attribute, never by a typed-out name:
+  topic = google_pubsub_topic.x.name, subscription = google_pubsub_subscription.x.name, bucket = google_storage_bucket.x.name,
+  service_account_id = google_service_account.x.name, member = "serviceAccount:${google_service_account.x.email}".
+  A typed name gives Terraform no dependency, so it applies the IAM member in parallel with the resource and Google answers 404.
+  Do not use time_sleep or any provider other than google and random.
 - BigQuery: dataset with delete_contents_on_destroy = true; tables with deletion_protection = var.deletion_protection.
 - Artifact Registry: google_artifact_registry_repository with format and location, labels, IAM for service accounts only.
 - Cloud DNS: private zones (visibility = "private") with private_visibility_config.

@@ -201,7 +201,7 @@ def _replan_within_approval(run_dir: Path, summary: dict, adopted: set | None = 
 # Google's APIs are eventually consistent: a resource that was just created can briefly read as "not found" when the next
 # resource asks for it (for example an IAM binding on a new Pub/Sub subscription). Terraform simply continues from where it
 # stopped, so these errors are retried automatically instead of failing the whole run.
-TRANSIENT_RETRIES = 2
+TRANSIENT_RETRIES = 3
 TRANSIENT_WAIT_SECONDS = 20
 _TRANSIENT = ("error retrieving iam policy", "error 404: resource not found", "notfound", "error 409: there were concurrent",
               "error 503", "error 429", "temporarily unavailable", "try again", "context deadline exceeded",
@@ -292,11 +292,14 @@ def apply_plan(run_id: str) -> dict:
                               + " Create the plan again and approve it again."}
         result = run_tf(["apply", "-input=false", "-no-color", "tfplan"], run_dir, timeout=1800)
     retries = 0
+    retry_blocked = None
     while result.returncode != 0 and retries < TRANSIENT_RETRIES and _is_transient(result.stdout + result.stderr):
         retries += 1
-        time.sleep(TRANSIENT_WAIT_SECONDS)
+        time.sleep(TRANSIENT_WAIT_SECONDS * retries)  # 20 s, 40 s, 60 s: let Google catch up a little longer each time
         again, problem = _replan_within_approval(run_dir, summary)
         if problem:
+            retry_blocked = problem
+            audit.record("apply_retry_blocked", run_id, project=summary["project"], attempt=retries, reason=problem[:300])
             break
         replanned = again
         audit.record("apply_retry", run_id, project=summary["project"], attempt=retries)
@@ -314,7 +317,11 @@ def apply_plan(run_id: str) -> dict:
         _mark_partial(run_dir, run_id, "apply failed")
         out = _tail(result)
         low = out.lower()
-        resp = {"status": "error", "step": "apply", "output": out}
+        resp = {"status": "error", "step": "apply", "output": out, "attempts": retries + 1}
+        if retry_blocked:
+            resp["retry_note"] = "The error looked temporary, but the retry could not run: " + retry_blocked
+        elif retries:
+            resp["retry_note"] = f"The deploy was tried {retries + 1} times and failed with the same kind of error each time."
         if "cannot modify allocated ranges" in low:
             resp["hint"] = ("Google still holds a private-services connection from an earlier VPC with the same name. "
                             "Delete this run, then design again: the new design uses a unique VPC name.")
