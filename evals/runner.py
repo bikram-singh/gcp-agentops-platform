@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+import shutil
 import tempfile
 import time
 import uuid
@@ -12,6 +13,8 @@ from pathlib import Path
 from agents.common import config, usage
 
 from .checks import check_design, load_cases
+
+LAST_ROOT: Path | None = None  # where the last suite run wrote its Terraform; save() keeps a copy for the CI artifact
 
 _RUN_ID = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")  # same rule as the platform
 
@@ -68,7 +71,8 @@ def run_case(case: dict, output_root: Path, loop: asyncio.AbstractEventLoop | No
 
 def run_suite(only: list[str] | None = None) -> list[dict]:
     cases = [c for c in load_cases() if not only or c["id"] in only]
-    root = Path(tempfile.mkdtemp(prefix="agentops-evals-"))
+    global LAST_ROOT
+    root = LAST_ROOT = Path(tempfile.mkdtemp(prefix="agentops-evals-"))
     # One event loop for the whole suite: closing a loop per case makes the Google client print harmless 'Event loop is closed' errors.
     loop = asyncio.new_event_loop()
     try:
@@ -96,3 +100,6 @@ def save(results: list[dict], directory: Path) -> None:
     directory.mkdir(parents=True, exist_ok=True)
     (directory / "results.json").write_text(json.dumps(results, indent=2), encoding="utf-8")
     (directory / "report.md").write_text(report(results), encoding="utf-8")
+    if LAST_ROOT and LAST_ROOT.exists():  # the generated Terraform, so a failed case can be read instead of guessed at
+        shutil.copytree(LAST_ROOT, directory / "generated", dirs_exist_ok=True,
+                        ignore=shutil.ignore_patterns("*.tfstate*", ".terraform", "tfplan"))
