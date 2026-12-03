@@ -1,8 +1,8 @@
 """Auto-delete of sandbox runs that stay deployed too long.
 
 Deterministic code, not an agent: no LLM can trigger or change it. A run is destroyed once it has been live for
-AGENTOPS_AUTO_DELETE_HOURS (default 1 when hosted, off on a local machine). A person can add AGENTOPS_EXTEND_HOURS
-(default 1) up to AGENTOPS_MAX_EXTENSIONS times (default 2) with the "Keep" button. Every step is audited.
+AGENTOPS_AUTO_DELETE_HOURS (default 0.5, that is 30 minutes, when hosted; off on a local machine). A person can add AGENTOPS_EXTEND_HOURS
+(default 0.5) up to AGENTOPS_MAX_EXTENSIONS times (default 2) with the "Keep" button. Every step is audited.
 """
 from __future__ import annotations
 
@@ -31,11 +31,11 @@ def _float(name: str, default: str) -> float:
 
 def auto_delete_hours() -> float:
     """0 means off. Defaults to on only when hosted, so a local run never deletes anything unasked."""
-    return _float("AGENTOPS_AUTO_DELETE_HOURS", "1" if hosting.iap_audience() else "0")
+    return _float("AGENTOPS_AUTO_DELETE_HOURS", "0.5" if hosting.iap_audience() else "0")
 
 
 def extend_hours() -> float:
-    return _float("AGENTOPS_EXTEND_HOURS", "1")
+    return _float("AGENTOPS_EXTEND_HOURS", "0.5")
 
 
 def max_extensions() -> int:

@@ -15,7 +15,8 @@ DEFAULT_MAX_COST = 100.0
 DEFAULT_MAX_TOKENS = 400_000
 # Only quoted names count as API names; a URL such as https://${var.region}-run.googleapis.com/... is not one.
 _API = re.compile(r'"([a-z0-9]+\.googleapis\.com)"')
-_COMMENT = re.compile(r"(?m)^\s*(#|//).*$|/\*.*?\*/", re.S)
+_LINE_COMMENT = re.compile(r"(?m)^[ \t]*(?:#|//).*$")
+_BLOCK_COMMENT = re.compile(r"/\*.*?\*/", re.S)
 
 
 def load_cases() -> list[dict]:
@@ -25,7 +26,7 @@ def load_cases() -> list[dict]:
 def _text(directory: Path) -> str:
     """All Terraform text with comments removed, so a note like "# no access_config" is not mistaken for code."""
     raw = "\n".join(p.read_text(encoding="utf-8") for p in sorted(directory.glob("*.tf")))
-    return _COMMENT.sub("", raw)
+    return _BLOCK_COMMENT.sub("", _LINE_COMMENT.sub("", raw))
 
 
 def check_design(case: dict, directory: Path, tokens: int | None = None) -> dict:

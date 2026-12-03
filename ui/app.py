@@ -225,10 +225,11 @@ function btn(txt,cls,fn){const b=el('button',cls,txt);b.onclick=fn;return b;}
 function cell(t){const td=document.createElement('td');if(t instanceof Node)td.append(t);else td.textContent=t==null?'':t;return td;}
 let LIMITS={max_live:3,warn_hours:1,auto_delete_hours:0,max_extensions:2,extend_hours:1};
 function mins(run){return run&&run.live_since?Math.max(0,Math.floor((Date.now()-Date.parse(run.live_since))/60000)):null;}
+function span(h){return h<1?Math.round(h*60)+' minutes':h+' hour(s)';}
 function dur(m){return m<60?m+' min':Math.floor(m/60)+' h '+(m%60)+' min';}
 function leftMin(run){return run&&run.deadline?Math.floor((Date.parse(run.deadline)-Date.now())/60000):null;}
 function overdue(run){
-  if(LIMITS.auto_delete_hours>0){const l=leftMin(run);return l!==null&&l<=15;}
+  if(LIMITS.auto_delete_hours>0){const l=leftMin(run);return l!==null&&l<=10;}
   const m=mins(run);return m!==null&&m>=LIMITS.warn_hours*60;}
 function ageEl(run){const m=mins(run);if(m===null)return null;
   let t='Running for '+dur(m)+'.';
@@ -244,7 +245,7 @@ function keepBtn(run){
   if(!(LIMITS.auto_delete_hours>0)||!run.deadline)return null;
   const left=LIMITS.max_extensions-(run.extensions||0);
   if(left<=0)return el('span','req','No more extensions.');
-  return btn('Keep '+LIMITS.extend_hours+' more hour ('+left+' left)','',()=>keepRun(run.run_id));
+  return btn('Keep '+Math.round(LIMITS.extend_hours*60)+' more minutes ('+left+' left)','',()=>keepRun(run.run_id));
 }
 function renderBanner(){
   const live=S.runs.filter(r=>r.status==='applied'||r.status==='partial'),late=live.filter(overdue),b=$('livebanner');
@@ -254,7 +255,7 @@ function renderBanner(){
   const auto=LIMITS.auto_delete_hours>0;
   b.textContent=late.length?(auto?('Auto-delete soon: '+late.map(r=>r.run_id).join(', ')+'. Use Keep in the Delete resources tab if you still need it.')
       :('Delete now: '+late.map(r=>r.run_id).join(', ')+' has been running for more than '+LIMITS.warn_hours+' hour(s).'))
-    :('Live in the sandbox: '+live.length+' of '+LIMITS.max_live+' allowed.'+(auto?' Runs are deleted automatically after '+LIMITS.auto_delete_hours+' hour(s).':''));
+    :('Live in the sandbox: '+live.length+' of '+LIMITS.max_live+' allowed.'+(auto?' Runs are deleted automatically after '+span(LIMITS.auto_delete_hours)+'.':''));
 }
 async function loadAudit(){
   const st=$('auditstatus'),tb=$('auditrows');st.textContent='Loading...';
@@ -386,7 +387,7 @@ function panel(){
     return;
   }
   const run=r?el('p','note'):null;
-  if(r){run.textContent='Run id: ';const m=el('span','mono',r.run_id);run.append(m);}
+  if(r){run.textContent='';run.append(el('strong','','Run id: '),el('strong','mono',r.run_id));}
   if(v==='designing'){
     const n=designState(S.job.steps,false).filter(x=>x==='done').length;
     box.append(el('h2','blink','Designing'),el('p','note blink','Architect, then Terraform and Security review (up to 3 tries), then FinOps. This takes a few minutes. '+n+' of 4 agents finished.'),details());return;
@@ -468,7 +469,7 @@ function panel(){
 function bridge(box,v,r,toDeploy){
   if(toDeploy){
     box.append(el('h2',null,v==='destroyed'?'Resources deleted':'Continue in the Deploy tab'));
-    if(r){const p=el('p','note');p.textContent='Run id: ';p.append(el('span','mono',r.run_id));box.append(p);
+    if(r){const p=el('p','note');p.textContent='';p.append(el('strong','','Run id: '),el('strong','mono',r.run_id));box.append(p);
       const tl=el('div','tiles');tl.append(tile('Status',LABEL[r.status]||r.status),tile('Resources',r.resources),tile('Cost / month',costText(r)));box.append(tl);}
     const bar=el('div','bar');
     if(v!=='destroyed')bar.append(btn('Continue to Deploy','primary',()=>showTab('deploy')));

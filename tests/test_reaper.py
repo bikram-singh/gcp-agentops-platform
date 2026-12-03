@@ -15,6 +15,7 @@ def base(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "OUTPUT_DIR", str(tmp_path))
     monkeypatch.setattr(reaper.audit.config, "OUTPUT_DIR", str(tmp_path))
     monkeypatch.setenv("AGENTOPS_AUTO_DELETE_HOURS", "1")
+    monkeypatch.setenv("AGENTOPS_EXTEND_HOURS", "1")
     return tmp_path
 
 
@@ -30,7 +31,8 @@ def test_off_by_default_when_not_hosted(monkeypatch):
     monkeypatch.delenv("AGENTOPS_IAP_AUDIENCE", raising=False)
     assert reaper.auto_delete_hours() == 0
     monkeypatch.setenv("AGENTOPS_IAP_AUDIENCE", "/projects/1/x")
-    assert reaper.auto_delete_hours() == 1
+    assert reaper.auto_delete_hours() == 0.5
+    assert reaper.extend_hours() == 0.5
 
 
 def test_only_due_runs_are_destroyed(base):
@@ -86,6 +88,7 @@ def test_endpoints_show_deadline_and_keep(monkeypatch, tmp_path):
 
     monkeypatch.setenv("AGENTOPS_UI_ACTIONS", "true")
     monkeypatch.setenv("AGENTOPS_AUTO_DELETE_HOURS", "1")
+    monkeypatch.setenv("AGENTOPS_EXTEND_HOURS", "1")
     monkeypatch.setattr(config, "OUTPUT_DIR", str(tmp_path))
     d = tmp_path / "live"
     d.mkdir()

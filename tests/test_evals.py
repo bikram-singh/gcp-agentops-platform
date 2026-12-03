@@ -107,3 +107,10 @@ def test_a_real_public_ip_block_is_still_caught(run_dir):
 
 def test_run_job_permissions_are_deployable():
     assert "google_cloud_run_v2_job_iam_member" in ALLOWED_TYPES
+
+
+def test_a_leading_comment_does_not_hide_the_rest_of_the_file(run_dir):
+    (run_dir / "main.tf").write_text("# Generated for the demo\n// second note\n/* block\ncomment */\n" + GOOD)
+    r = checks.check_design(CASE, run_dir)
+    assert r["passed"], r["failures"]
+    assert "google_storage_bucket" in r["facts"]["types"]

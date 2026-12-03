@@ -1,4 +1,4 @@
-name: agent-evals
+name: Agent-Evaluations
 
 # Runs the real design agents on fixed requests and checks the Terraform they write. It calls Vertex AI, so it costs a few
 # cents per case and runs only by hand and once a week, not on every push. It must run from main (the workload identity
