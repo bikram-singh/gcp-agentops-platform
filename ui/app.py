@@ -120,7 +120,7 @@ PAGE = r"""<!doctype html>
  .box .r{display:flex;gap:.3rem}
  .qb{flex-wrap:wrap;background:#eef8f0;border-color:#cfe3d4;color:#25643a;margin:0 0 1.1rem}
  .qb.warn{background:#fdf6e6;border-color:#f0d9a8;color:#8a5a12}
- .qb .qmsg{font-weight:700}
+ .qb .qmsg{font-weight:400}.qb .qmsg b{font-weight:700}
  .qb .qlink{margin:0 0 0 .4rem;padding:0;background:none;border:0;color:inherit;text-decoration:underline;font-size:inherit;font-weight:600;cursor:pointer}
  .qb #qdetail{flex-basis:100%;background:#fff;color:#1f2a44;border-radius:10px;padding:.6rem .8rem;margin-top:.3rem}
  .qb #qdetail .qhead{font-weight:700;font-size:1rem}
@@ -153,6 +153,8 @@ PAGE = r"""<!doctype html>
  .box button.s.active{background:#dce8ff;color:var(--blue);border:1.5px solid var(--blue)}
  .box button.s.bad{background:var(--badbg);color:var(--bad);border-color:#e8aaa6}
  .box button.s.human.active{background:var(--warnbg);color:var(--warn);border-color:#f0d08a}
+ .flash{animation:wtp 1.6s ease-in-out infinite}
+ @media(prefers-reduced-motion:reduce){.flash{animation:none}}
  .box button.s.pulse{animation:pl 1.3s ease-in-out infinite}
  @keyframes pl{50%{box-shadow:0 0 0 5px rgba(31,95,207,.18)}}
  .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:.6rem;margin:.9rem 0}
@@ -359,10 +361,10 @@ function renderChips(){
   const c=chipStates();
   const boxes=['ch_design','ch_design','ch_design','ch_design','ch_plan','ch_approve','ch_deploy','ch_deploy'];
   ['ch_design','ch_plan','ch_approve','ch_deploy'].forEach(id=>{$(id).textContent='';});
-  ['design','plan','approve','deploy'].forEach(n=>{$('sp_'+n).textContent='';});
+  ['design','plan','approve','deploy'].forEach(n=>{$('sp_'+n).textContent='';$('sp_'+n).classList.remove('w');$('sp_'+n).title='';});
   if(jobRunning())c.forEach((st,i)=>{if(st==='active')$('sp_'+boxes[i].slice(3)).append(spinner().firstChild);});
   const hw=humanWait();
-  if(hw&&c[hw[0]]==='active'){const slot=$('sp_'+boxes[hw[0]].slice(3));slot.append(waitIcon().firstChild);slot.title='Waiting for you: '+hw[1];}
+  if(hw&&c[hw[0]]==='active'){const slot=$('sp_'+boxes[hw[0]].slice(3));slot.classList.add('w');slot.append(waitIcon().firstChild);slot.title='Waiting for you: '+hw[1];}
   c.forEach((st,i)=>{
     const b=el('button','s '+st+(st==='active'&&jobRunning()?' pulse':'')+(hw&&i===hw[0]&&st==='active'?' wait':''),(st==='done'?'\u2713 ':st==='bad'?'\u2717 ':'')+NAMES[i]);
     b.onclick=()=>{if(AG[i]){S.focus=AG[i];S.detOpen=true;render();const t=document.querySelector('[data-agent="'+AG[i]+'"]');if(t)t.scrollIntoView({behavior:'smooth',block:'center'});}};
@@ -396,7 +398,7 @@ function confirmRow(run,verb,cls,onGo){
   const wrap=el('div','confirm');
   const inp=el('input');inp.placeholder='Type '+run.run_id+' to confirm';
   const e=el('p','err','');
-  const go=btn(verb,cls,()=>{if(inp.value.trim()!==run.run_id){e.textContent='Type the run id exactly: '+run.run_id;return;}onGo(inp.value.trim());});
+  const go=btn(verb,cls+(verb==='Approve'?' flash':''),()=>{if(inp.value.trim()!==run.run_id){e.textContent='Type the run id exactly: '+run.run_id;return;}onGo(inp.value.trim());});
   inp.oninput=()=>{e.textContent='';};
   wrap.append(inp,e,go);return wrap;
 }
@@ -443,7 +445,7 @@ function panel(){
     box.append(t,details());
     if(v==='designed')box.append(waitNote('Waiting for you: click \u201cCreate plan\u201d to continue. Nothing is created yet.'));
     const bar=el('div','bar');
-    if(v==='designed')bar.append(btn('Create plan','primary',()=>startPlan(r.run_id)));
+    if(v==='designed')bar.append(btn('Create plan','primary flash',()=>startPlan(r.run_id)));
     bar.append(btn(v==='designed'?'Start over':'Change request','',newRequest));
     box.append(bar,errLine());return;
   }
@@ -467,12 +469,12 @@ function panel(){
   }
   if(v==='stale'){
     box.append(el('h2',null,'The plan is out of date'),run,el('p','note','The Terraform files changed after the plan was made, so the approval no longer counts. Create the plan again.'));
-    const bar=el('div','bar');bar.append(btn('Create plan','primary',()=>startPlan(r.run_id)));box.append(bar,errLine());return;
+    const bar=el('div','bar');bar.append(btn('Create plan','primary flash',()=>startPlan(r.run_id)));box.append(bar,errLine());return;
   }
   if(v==='approved'){
     box.append(el('h2',null,'Approved'),run,el('p','note','The plan is locked. Any change to the files makes it stale. Deploy creates the resources in '+r.project+'.'));
     box.append(waitNote('Waiting for you: click \u201cDeploy to sandbox\u201d to start the deployment.'));
-    const bar=el('div','bar');bar.append(btn('Deploy to sandbox','primary',()=>startDeploy(r.run_id)));box.append(bar,details(),errLine());return;
+    const bar=el('div','bar');bar.append(btn('Deploy to sandbox','primary flash',()=>startDeploy(r.run_id)));box.append(bar,details(),errLine());return;
   }
   if(v==='deploying'){box.append(busyHead('Deploying'),el('p','note blink','Applying the plan, then the Observer checks health and drift.'),run,details());return;}
   if(v==='applied'){
@@ -698,7 +700,7 @@ async function del2(id,confirm){
   try{const q=await (await fetch('/api/quality')).json();
     if(q&&q.total){const t=$('qualitytile'),ok=q.passed===q.total,d=new Date(q.at);
       t.style.display='flex';t.className='banner qb'+(ok?'':' warn');
-      $('qmsg').textContent='Agent quality: '+q.passed+' of '+q.total+' evaluation cases passed on '+d.toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})+' (model cost USD '+Number(q.usd||0).toFixed(2)+').';
+      $('qmsg').textContent='';$('qmsg').append(el('b',null,'Agent quality:'),' '+q.passed+' of '+q.total+' evaluation cases passed on '+d.toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})+' (model cost USD '+Number(q.usd||0).toFixed(2)+').');
       const cs=q.cases||[],has=k=>cs.some(c=>c[k]!==undefined&&c[k]!==null);
       const cols=[['id','Case'],['passed','Result'],['cost','Cost / month'],['tokens','Tokens'],['seconds','Seconds'],['problems','Problems']].filter(k=>k[0]==='id'||k[0]==='passed'||has(k[0]));
       const tb=el('table'),hr=el('tr');cols.forEach(k=>hr.append(el('th',null,k[1])));const th=el('thead');th.append(hr);tb.append(th);
