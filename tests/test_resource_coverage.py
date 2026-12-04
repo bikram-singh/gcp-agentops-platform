@@ -492,3 +492,112 @@ resource "google_spanner_database" "d" {
 
 def test_service_identity_is_allowed():
     assert "google_project_service_identity" in guard.ALLOWED_TYPES
+
+
+# ---- golden patterns: what the generator is told to write must pass every FAIL rule ----
+GOLDEN_FUNCTION = '''
+resource "random_id" "suffix" { byte_length = 2 }
+resource "google_project_service" "apis" {
+  for_each = toset(["cloudfunctions.googleapis.com", "cloudbuild.googleapis.com"])
+  service  = each.key
+  disable_on_destroy = false
+}
+resource "google_service_account" "fn_run" {
+  account_id = "fn-run-${random_id.suffix.hex}"
+}
+resource "google_service_account" "fn_build" {
+  account_id = "fn-build-${random_id.suffix.hex}"
+}
+resource "google_project_iam_member" "fn_build" {
+  project = var.project_id
+  role    = "roles/cloudbuild.builds.builder"
+  member  = "serviceAccount:${google_service_account.fn_build.email}"
+}
+resource "google_storage_bucket" "src" {
+  name = "${var.project_id}-src-${random_id.suffix.hex}"
+  location = var.region
+  uniform_bucket_level_access = true
+  public_access_prevention = "enforced"
+  force_destroy = true
+}
+resource "google_cloudfunctions2_function" "f" {
+  name = "fn-${random_id.suffix.hex}"
+  location = var.region
+  build_config {
+    runtime = "python312"
+    entry_point = "greet"
+    service_account = google_service_account.fn_build.id
+    source {
+      storage_source {
+        bucket = google_storage_bucket.src.name
+        object = "x.zip"
+      }
+    }
+  }
+  service_config {
+    service_account_email = google_service_account.fn_run.email
+    ingress_settings = "ALLOW_INTERNAL_ONLY"
+    max_instance_count = 1
+  }
+  depends_on = [google_project_service.apis, google_project_iam_member.fn_build]
+}
+'''
+
+GOLDEN_SPANNER = '''
+resource "random_id" "suffix" { byte_length = 2 }
+resource "google_project_service" "apis" {
+  service = "spanner.googleapis.com"
+  disable_on_destroy = false
+}
+resource "google_spanner_instance" "i" {
+  name = "sp-${random_id.suffix.hex}"
+  config = "regional-asia-south1"
+  display_name = "Spanner demo"
+  processing_units = 100
+  edition = "STANDARD"
+  force_destroy = true
+  default_backup_schedule_type = "NONE"
+  depends_on = [google_project_service.apis]
+}
+resource "google_spanner_database" "d" {
+  instance = google_spanner_instance.i.name
+  name = "db-${random_id.suffix.hex}"
+  deletion_protection = false
+}
+'''
+
+
+def _fails(tmp_path, tf):
+    return {f["rule"] for f in review(tmp_path, tf)["findings"] if f["severity"] == "FAIL"}
+
+
+def test_golden_function_passes(tmp_path):
+    assert _fails(tmp_path, GOLDEN_FUNCTION) == set()
+
+
+def test_function_without_build_sa_fails(tmp_path):
+    bad = GOLDEN_FUNCTION.replace("    service_account = google_service_account.fn_build.id\n", "")
+    assert "FUNC-BUILD-SA" in _fails(tmp_path, bad)
+    no_grant = GOLDEN_FUNCTION.replace("roles/cloudbuild.builds.builder", "roles/logging.logWriter")
+    assert "FUNC-BUILD-SA" in _fails(tmp_path, no_grant)
+
+
+def test_golden_spanner_passes(tmp_path):
+    assert _fails(tmp_path, GOLDEN_SPANNER) == set()
+
+
+def test_spanner_instance_needs_force_destroy_and_api_order(tmp_path):
+    bad = GOLDEN_SPANNER.replace("  force_destroy = true\n", "").replace("  depends_on = [google_project_service.apis]\n", "")
+    assert {"SPANNER-DESTROY", "API-ORDER"} <= _fails(tmp_path, bad)
+
+
+def test_gke_pool_needs_node_roles(tmp_path):
+    tf = 'resource "google_container_node_pool" "np" {\n name = "np-${random_id.suffix.hex}"\n node_count = 1\n}\n'
+    assert "GKE-NODE-ROLES" in _fails(tmp_path, tf)
+
+
+def test_apis_and_missing_agent_errors_are_retried():
+    from agents.deployer.tools import _TRANSIENT
+
+    for text in ("Service account x does not exist", "API has not been used in project 1 before", "service_disabled"):
+        assert any(t in text.lower() for t in _TRANSIENT)

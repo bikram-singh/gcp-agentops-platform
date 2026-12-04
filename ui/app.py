@@ -70,6 +70,7 @@ PAGE = r"""<!doctype html>
  .dgdet{margin:.3rem 0;padding:.6rem .8rem;border:1px solid #dfe5f1;border-radius:10px;background:#f8faff}
  .dgdet:empty{display:none}.dgdt{font-weight:700}.dgdet table{margin:.3rem 0;width:auto}.dgdet td{padding:.1rem .8rem .1rem 0;border:0;font-size:.85rem}.dgdet td.k{color:#5b6b82}
  .dgf{font-size:.85rem;margin-top:.25rem}.dgf.bad{color:#b3261e}.dgf.warn{color:#8a5a00}
+ .runhead{margin:.2rem 0 .4rem}.runhead p{margin:.25rem 0}
  .archcard{border:1px solid #dfe5f1;border-radius:12px;padding:.8rem 1rem;margin:.8rem 0;background:#fff}
  .archhead{display:flex;justify-content:space-between;align-items:center;gap:.6rem}
  .archreq{margin:.4rem 0 .1rem;color:#43506a;font-size:.92rem}.archmeta{margin:.1rem 0 .4rem}.mono{font-family:ui-monospace,Consolas,monospace;font-weight:700}
@@ -212,7 +213,7 @@ PAGE = r"""<!doctype html>
  <div id="qdetail" style="display:none"></div>
 </div>
 <div id="livebanner" class="livebanner" style="display:none"></div>
-<div class="tabs"><button id="tabD" class="tab on">Design</button><button id="tabR" class="tab">Architecture <span id="tacount"></span></button><button id="tabY" class="tab">Deploy</button><button id="tabX" class="tab">Delete resources <span id="tdcount"></span></button><button id="tabA" class="tab">Audit</button></div>
+<div class="tabs"><button id="tabD" class="tab on">Design</button><button id="tabY" class="tab">Deploy</button><button id="tabX" class="tab">Delete resources <span id="tdcount"></span></button><button id="tabA" class="tab">Audit</button></div>
 <div id="pane1">
 <div class="card" id="work"></div>
 <div id="out"></div>
@@ -221,13 +222,6 @@ PAGE = r"""<!doctype html>
 <p class="note" style="margin:.5rem 0 0"><button id="rmfin" class="secondary" style="float:right">Remove finished runs</button>Open a run to continue from where it stopped, or use its request again. Remove clears a run that holds nothing in GCP. Cost is a monthly worst case, not what a short test costs.</p>
 <table><thead><tr><th>Run</th><th>Status</th><th>Resources</th><th>Cost / month</th><th></th></tr></thead><tbody id="runs"></tbody></table>
 </details>
-</div>
-<div id="pane4" style="display:none">
-<div class="card">
-<h2>Architecture</h2>
-<p class="note" style="margin:.1rem 0 0">One diagram for each run that is live in the sandbox, with the request you gave. When a run is deleted, its diagram goes with it.</p>
-<div id="archlist"></div>
-</div>
 </div>
 <div id="pane2" style="display:none">
 <div class="card">
@@ -252,7 +246,6 @@ PAGE = r"""<!doctype html>
 <table><thead><tr><th>Time</th><th>Who</th><th>Action</th><th>Run</th><th>Details</th></tr></thead><tbody id="auditrows"></tbody></table>
 </div>
 </div>
-<p id="fxnote" class="note" style="text-align:center;margin:1.2rem 0"></p>
 <script>
 const H={'Content-Type':'application/json','X-AgentOps-Action':'1'};
 const $=id=>document.getElementById(id);
@@ -348,14 +341,14 @@ function runCell(run,withItems){
   return d;
 }
 function costText(run){return run&&run.cost?('USD '+run.cost.low+'-'+run.cost.high+' (cap USD '+run.cost.cap+')'):'';}
-function showTab(n,noRender){S.tab=n;$('pane1').style.display=(n==='delete'||n==='audit'||n==='arch')?'none':'block';$('pane2').style.display=n==='delete'?'block':'none';$('pane3').style.display=n==='audit'?'block':'none';$('pane4').style.display=n==='arch'?'block':'none';
-  $('tabD').className='tab'+(n==='design'?' on':'');$('tabR').className='tab'+(n==='arch'?' on':'');$('tabY').className='tab'+(n==='deploy'?' on':'');$('tabX').className='tab'+(n==='delete'?' on':'');$('tabA').className='tab'+(n==='audit'?' on':'');
-  if(n==='audit')loadAudit();if(n==='arch')renderArch();if(n==='delete')loadOrph();if(!noRender)render();}
+function showTab(n,noRender){S.tab=n;$('pane1').style.display=(n==='delete'||n==='audit')?'none':'block';$('pane2').style.display=n==='delete'?'block':'none';$('pane3').style.display=n==='audit'?'block':'none';
+  $('tabD').className='tab'+(n==='design'?' on':'');$('tabY').className='tab'+(n==='deploy'?' on':'');$('tabX').className='tab'+(n==='delete'?' on':'');$('tabA').className='tab'+(n==='audit'?' on':'');
+  if(n==='audit')loadAudit();if(n==='delete')loadOrph();if(!noRender)render();}
 $('rmfin').onclick=removeFinished;
-$('tabD').onclick=()=>showTab('design');$('tabR').onclick=()=>showTab('arch');$('tabY').onclick=()=>showTab('deploy');$('tabX').onclick=()=>showTab('delete');$('tabA').onclick=()=>showTab('audit');
+$('tabD').onclick=()=>showTab('design');$('tabY').onclick=()=>showTab('deploy');$('tabX').onclick=()=>showTab('delete');$('tabA').onclick=()=>showTab('audit');
 const DEPLOY_VIEWS=['planned','approved','deploying','applied','partial','deleting','destroyed'];
 function tabOf(v){return DEPLOY_VIEWS.indexOf(v)>=0?'deploy':'design';}
-function autoTab(){if(S.tab==='delete'||S.tab==='audit'||S.tab==='arch')return;showTab(tabOf(view()),true);}
+function autoTab(){if(S.tab==='delete'||S.tab==='audit')return;showTab(tabOf(view()),true);}
 
 function designState(steps,finished){
   let a='todo',t='todo',sc='todo',f='todo';
@@ -392,7 +385,7 @@ function chipStates(){
   if(j&&j.kind==='deploy'&&jobRunning()){p=6;if(j.steps.some(x=>x.agent==='deployer_applier'))p=7;}
   for(let i=0;i<8;i++)c[i]=i<p?'done':(i===p?'active':'todo');
   if(st==='blocked')c[4]='bad';
-  if(st==='partial')c[7]='bad';
+  if(st==='partial'){c[6]='bad';c[7]='todo';}
   return c;
 }
 function renderChips(){
@@ -480,7 +473,7 @@ function svgEl(t,a,txt){const n=document.createElementNS('http://www.w3.org/2000
 function usdRange(c){if(!c)return '';const a=Math.round(c.low),b=Math.round(c.high);return a===b?'USD '+b+' a month':'USD '+a+'-'+b+' a month';}
 function drawDiagram(g,o){
   o=o||{};
-  const W=760,NW=172,NH=58,GX=18,GY=16,PAD=14,PER=Math.max(1,Math.floor((W-2*PAD+GX)/(NW+GX)));
+  const W=760,NW=172,NH=50,GX=18,GY=16,PAD=14,PER=Math.max(1,Math.floor((W-2*PAD+GX)/(NW+GX)));
   const byL={};for(const L of g.layers)byL[L.id]=g.nodes.filter(n=>n.layer===L.id);
   const nb={};for(const n of g.nodes)nb[n.id]=[];for(const e of g.edges){if(nb[e.from]&&nb[e.to]){nb[e.from].push(e.to);nb[e.to].push(e.from);}}
   const rank={};const setRank=()=>{for(const id in byL)byL[id].forEach((n,i)=>{rank[n.id]=(i+.5)/byL[id].length;});};setRank();
@@ -520,7 +513,6 @@ function drawDiagram(g,o){
     const nm=n.name.length>max?n.name.slice(0,max-1)+'…':n.name;
     gx.append(svgEl('text',{x:tx,y:p.y+21,'font-size':'12','font-weight':'700',fill:'#1b2a41'},nm));
     gx.append(svgEl('text',{x:tx,y:p.y+37,'font-size':'10.5',fill:'#5b6b82'},n.kind));
-    if(n.cost)gx.append(svgEl('text',{x:tx,y:p.y+51,'font-size':'10',fill:'#2a5bd7'},usdRange(n.cost)));
     const fl=(n.findings||[]).filter(f=>f.severity==='FAIL'||f.severity==='WARN');
     if(fl.length){const bad=fl.some(f=>f.severity==='FAIL');gx.append(svgEl('circle',{cx:p.x+NW-13,cy:p.y+13,r:8,fill:bad?'#d9534f':'#e0a21b'}));
       gx.append(svgEl('text',{x:p.x+NW-13,y:p.y+17,'font-size':'11','font-weight':'700',fill:'#fff','text-anchor':'middle'},String(fl.length)));}
@@ -560,13 +552,22 @@ function diagramBlock(g,run,live){
   wrap.append(tools,svg,det,el('p','note','Arrows point from a resource to what it depends on. Hover a box to follow its connections and click it for its settings.'+(live?' A green dot means it is running in GCP.':'')+' A red or amber number is a security finding.'+(bits.length?' Not drawn: '+bits.join(', ')+'.':'')));
   return wrap;
 }
+function runHeader(r){
+  const h=el('div','runhead');
+  h.append(el('p',null,''));h.firstChild.append(el('span','note','Run id  '),el('span','mono',r.run_id));
+  if(r.request)h.append(el('p','archreq',r.request));
+  const bits=[];if(r.resources)bits.push(r.resources+' resources');
+  if(r.cost)bits.push('USD '+r.cost.low+'-'+r.cost.high+' a month worst case');
+  if(bits.length)h.append(el('p','note',bits.join('  \u00b7  ')));
+  return h;
+}
 function diagramEl(r){
   const d=document.createElement('details');d.className='det';d.open=S.dgOpen!==false;
   const key=r.run_id+'|'+r.status;const body=el('div');
   const fill=()=>{body.textContent='';const g=(S.dg&&S.dg.key===key)?S.dg.data:null;
     if(!g){body.append(el('p','note','Loading...'));return;}
     if(!g.nodes.length){body.append(el('p','note','No resources to draw yet.'));return;}
-    body.append(diagramBlock(g,r,r.status==='applied'||r.status==='partial'));};
+    body.append(runHeader(r),diagramBlock(g,r,r.status==='applied'||r.status==='partial'));};
   const load=async()=>{
     if(S.dg&&S.dg.key===key){fill();return;}
     fill();
@@ -576,34 +577,6 @@ function diagramEl(r){
   d.ontoggle=()=>{S.dgOpen=d.open;if(d.open)load();};
   d.append(el('summary',null,'Architecture diagram'),body);if(d.open)load();
   return d;
-}
-const ARCH={cards:{},graphs:{}};
-function liveRuns(){return S.runs.filter(x=>x.status==='applied'||x.status==='partial');}
-function archMeta(c,run,g){
-  const bits=[];if(g&&g.regions&&g.regions.length)bits.push(g.regions.join(', '));
-  bits.push(run.resources+' resources');
-  if(run.cost)bits.push('USD '+run.cost.low+'-'+run.cost.high+' a month worst case');
-  if(LIMITS.auto_delete_hours>0&&run.deadline){const l=leftMin(run);bits.push(l>0?'auto-deletes in '+dur(l):'auto-delete is due now');}
-  c._meta.textContent=bits.join('  ·  ');
-}
-async function renderArch(){
-  const runs=liveRuns();$('tacount').textContent=runs.length?'('+runs.length+')':'';
-  if(S.tab!=='arch')return;
-  const box=$('archlist');box.textContent='';
-  if(!runs.length){box.append(el('p','note','Nothing is deployed right now. Deploy a design and its architecture appears here, with the request you gave. It goes away when you delete the run.'));return;}
-  const keep={};
-  for(const run of runs){
-    const key=run.run_id+'|'+run.status;keep[key]=1;
-    let c=ARCH.cards[key];
-    if(!c){c=el('div','archcard');const h=el('div','archhead');h.append(el('span','mono',run.run_id),el('span','badge '+(run.status==='applied'?'deployed':'blocked'),LABEL[run.status]||run.status));
-      c._meta=el('p','note archmeta');c._slot=el('div');c.append(h,el('p','archreq',run.request||''),c._meta,c._slot);ARCH.cards[key]=c;
-      c._slot.append(el('p','note','Loading...'));
-      (async()=>{try{const x=await fetch('/api/runs/'+run.run_id+'/diagram',{headers:H});const j=await x.json();ARCH.graphs[key]=x.ok?j:null;}catch(e){ARCH.graphs[key]=null;}
-        const g=ARCH.graphs[key];c._slot.textContent='';
-        if(g&&g.nodes.length)c._slot.append(diagramBlock(g,run,true));else c._slot.append(el('p','note','No diagram available for this run.'));
-        archMeta(c,run,g);})();}
-    archMeta(c,run,ARCH.graphs[key]);box.append(c);}
-  for(const k in ARCH.cards)if(!keep[k])delete ARCH.cards[k];
 }
 function showOrph(r){
   const rows=$('orphrows');rows.textContent='';const list=r.orphans||[];
@@ -634,8 +607,6 @@ let fxTimer=null;
 new MutationObserver(()=>{clearTimeout(fxTimer);fxTimer=setTimeout(convertAll,40);}).observe(document.body,{childList:true,subtree:true,characterData:true});
 async function loadFx(){
   try{const r=await fetch('/api/fx',{headers:H});if(!r.ok)return;const j=await r.json();if(!j.rate)return;S.fx=j;
-    const d=j.date?new Date(j.date+'T00:00:00').toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'}):'';
-    $('fxnote').textContent='Prices are shown in rupees (₹) at the live rate of ₹'+j.rate.toFixed(2)+' per USD'+(d?' ('+d+')':'')+(j.stale?', the last rate we could fetch':'')+'. They are indicative estimates, not your bill.';
     convertAll();}catch(e){}
 }
 function panel(){
@@ -804,7 +775,7 @@ function renderRuns(){
   if(!deployed){const tr=document.createElement('tr');tr.append(cell('Nothing is deployed right now, so there is nothing to delete.'),cell(''),cell(''),cell(''));tdb.append(tr);}
   $('tdcount').textContent=deployed?'('+deployed+')':'';
 }
-function render(){renderChips();panel();renderRuns();renderBanner();renderArch();
+function render(){renderChips();panel();renderRuns();renderBanner();
   if(S.job&&S.job.state==='running'&&S.job.kind==='teardown'&&$('status2')&&!$('status2').querySelector('.sp'))setBusy($('status2'),'Deleting resources ... running (can take several minutes)');
   else if(!window.delBusy&&$('status2')&&$('status2').querySelector('.sp')){$('status2').textContent='';$('status2').className='note';}}
 

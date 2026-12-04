@@ -261,10 +261,11 @@ def _replan_within_approval(run_dir: Path, summary: dict, adopted: set | None = 
 # resource asks for it (for example an IAM binding on a new Pub/Sub subscription). Terraform simply continues from where it
 # stopped, so these errors are retried automatically instead of failing the whole run.
 TRANSIENT_RETRIES = 3
-TRANSIENT_WAIT_SECONDS = 20
+TRANSIENT_WAIT_SECONDS = 30
 _TRANSIENT = ("error retrieving iam policy", "error 404: resource not found", "notfound", "error 409: there were concurrent",
               "error 503", "error 429", "temporarily unavailable", "try again", "context deadline exceeded",
-              "connection reset", "eventual consistency")
+              "connection reset", "eventual consistency", "does not exist", "has not been used in project",
+              "is disabled", "service_disabled", "actas")
 
 
 def _is_transient(text: str) -> bool:

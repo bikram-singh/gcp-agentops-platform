@@ -5,6 +5,7 @@ severity: FAIL (blocks, generator must fix) or WARN (reported, should be address
 """
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -418,6 +419,11 @@ def rule_name_limits(resources):
 
 def rule_spanner(resources):
     out = []
+    for r in _of(resources, "google_spanner_instance"):
+        if str(attr(r.body, "force_destroy", "false")).lower() != "true":
+            out.append(Finding("SPANNER-DESTROY", "FAIL", r.addr,
+                               "force_destroy is not true, so deleting an instance that has backups fails.",
+                               'Set force_destroy = true and default_backup_schedule_type = "NONE".'))
     if any(blocks(r.body, "encryption_config") for r in _of(resources, "google_spanner_database")) \
             and not _of(resources, "google_project_service_identity"):
         r = next(r for r in _of(resources, "google_spanner_database") if blocks(r.body, "encryption_config"))
@@ -442,8 +448,31 @@ def rule_spanner(resources):
     return out
 
 
+_NEEDS_API_ORDER = ("google_spanner_instance", "google_cloudfunctions2_function", "google_filestore_instance",
+                    "google_certificate_manager_dns_authorization", "google_certificate_manager_certificate",
+                    "google_compute_security_policy", "google_compute_region_network_endpoint_group")
+
+
+def rule_api_order(resources):
+    """A resource created in the same apply as the API it needs can run before the API is on, and Google answers 403 or 404."""
+    out = []
+    for r in resources:
+        if r.type in _NEEDS_API_ORDER and "google_project_service" not in json.dumps(r.body.get("depends_on", ""), default=str):
+            out.append(Finding("API-ORDER", "FAIL", r.addr, "It does not wait for its API to be enabled.",
+                               "Add depends_on = [google_project_service.<name>] for the API this resource needs."))
+    return out
+
+
 def rule_function(resources):
     out = []
+    members = [r for r in _of(resources, "google_project_iam_member") if "cloudbuild.builds.builder" in str(attr(r.body, "role", ""))]
+    for r in _of(resources, "google_cloudfunctions2_function"):
+        if not any(attr(b, "service_account") for b in blocks(r.body, "build_config")) or not members:
+            out.append(Finding("FUNC-BUILD-SA", "FAIL", r.addr,
+                               "The build has no service account with permission to build. In current projects the default one has none, "
+                               "so the deploy fails with 'missing permission on the build service account'.",
+                               "Create a build service account, grant it roles/cloudbuild.builds.builder with google_project_iam_member, "
+                               "set build_config.service_account = google_service_account.<build>.id and make the function depend on the grant."))
     for r in _of(resources, "google_cloudfunctions2_function"):
         sc = blocks(r.body, "service_config")
         if not any(attr(x, "service_account_email") for x in sc):
@@ -484,6 +513,12 @@ def rule_filestore(resources):
 
 def rule_gke_pool(resources):
     out = []
+    pools = _of(resources, "google_container_node_pool")
+    roles = " ".join(str(attr(m.body, "role", "")) for m in _of(resources, "google_project_iam_member"))
+    if pools and "container.defaultNodeServiceAccount" not in roles and "logging.logWriter" not in roles:
+        out.append(Finding("GKE-NODE-ROLES", "FAIL", pools[0].addr,
+                           "The node service account has no role, so nodes cannot write logs or pull images and the pool never turns healthy.",
+                           "Grant roles/container.defaultNodeServiceAccount to the node service account with google_project_iam_member."))
     for r in _of(resources, "google_container_node_pool"):
         if not blocks(r.body, "management"):
             out.append(Finding("GKE-POOL-MGMT", "WARN", r.addr, "Auto-repair and auto-upgrade are not set.",
@@ -591,7 +626,7 @@ RULES: list[Rule] = [rule_gcp_only, rule_sql_private, rule_sql_peering, rule_ope
                      rule_sa_key, rule_bucket, rule_hardcoded_secret, rule_run_ingress, rule_cmek, rule_labels,
                      rule_hardcoded_project, rule_gke, rule_vm, rule_redis, rule_external_address, rule_dns_private,
                      rule_runs_as_own_sa, rule_firestore, rule_literal_iam_targets, rule_load_balancer, rule_spanner,
-                     rule_function, rule_vpn, rule_filestore, rule_gke_pool, rule_name_limits]
+                     rule_function, rule_vpn, rule_filestore, rule_gke_pool, rule_name_limits, rule_api_order]
 
 
 def quick_findings(directory: Path) -> list[dict]:

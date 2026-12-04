@@ -60,7 +60,7 @@ Rules:
   grants access; say that in README.md). Cloud Armor (google_compute_security_policy): a rule at priority 1000 with action
   "deny(403)" and match { expr { expression = "evaluatePreconfiguredWaf('xss-v33-stable')" } }, and the default rule at priority
   2147483647 with action "allow" and match { versioned_expr = "SRC_IPS_V1" config { src_ip_ranges = ["*"] } }. Enable compute and run.
-- Cloud Spanner: google_spanner_instance with config = "regional-<region>", display_name, processing_units = 100, and a
+- Cloud Spanner: google_spanner_instance with force_destroy = true, default_backup_schedule_type = "NONE", edition = "STANDARD", depends_on the Spanner API, config = "regional-<region>", display_name, processing_units = 100, and a
   google_spanner_database with deletion_protection = false and its instance set by attribute. Grant roles to a service account with
   google_spanner_database_iam_member (instance, database and member set by attribute, role roles/spanner.databaseUser). Enable spanner.googleapis.com. The instance display_name must be 4 to 30 characters (for example "Spanner demo"), the database name 2 to 30
   characters including the suffix, and the instance name 2 to 64. With CMEK (the database has an encryption_config block that sets kms_key_name) the Spanner service
@@ -74,7 +74,10 @@ Rules:
   filename = "main.py" } block plus a second one for requirements.txt containing functions-framework (never source_dir or source_file; main.py imports functions_framework and decorates the handler with @functions_framework.http), uploaded by a google_storage_bucket_object into a new bucket
   (uniform_bucket_level_access = true, force_destroy = true). Set location = var.region and build_config { runtime = "python312", entry_point = "<handler>",
   source { storage_source { bucket = the bucket name, object = the object name } } } and service_config { service_account_email = its own service account,
-  ingress_settings = "ALLOW_INTERNAL_ONLY", max_instance_count = 1, available_memory = "256M" }. Never allUsers. Enable cloudfunctions,
+  ingress_settings = "ALLOW_INTERNAL_ONLY", max_instance_count = 1, available_memory = "256M" }. The build needs its own service account, because in current projects the default one has no build permission (the deploy fails with
+  "missing permission on the build service account"): create google_service_account "fn_build", grant it roles/cloudbuild.builds.builder with
+  google_project_iam_member (member = "serviceAccount:${google_service_account.fn_build.email}"), set build_config { service_account =
+  google_service_account.fn_build.id } and give the function depends_on = [that grant, the APIs]. Never allUsers. Enable cloudfunctions,
   cloudbuild, artifactregistry, run, eventarc and storage. Add hashicorp/archive to required_providers when you use it.
 - HA VPN between two VPCs in the same project and region (the platform has no on-premises peer): two custom VPCs with subnets, a
   google_compute_router in each (with a bgp block that sets asn, using different private ASNs, for example 64514 and 64515), a
@@ -84,7 +87,8 @@ Rules:
   asks for a single tunnel or no HA, use 1 tunnel on each side. Enable compute.
 - GKE Standard (only when the request says Standard or node pools): google_container_cluster with remove_default_node_pool = true
   and initial_node_count = 1, private nodes, workload_identity_config, deletion_protection = var.deletion_protection, a subnet with
-  private_ip_google_access = true and secondary ranges; plus a separate google_container_node_pool with node_count = 1, management
+  private_ip_google_access = true and secondary ranges, a node service account with roles/container.defaultNodeServiceAccount granted by
+  google_project_iam_member (also set it as node_config.service_account on the cluster so the temporary default pool uses it); plus a separate google_container_node_pool with node_count = 1, management
   { auto_repair = true auto_upgrade = true }, node_config { machine_type = "e2-medium", spot = true, service_account = its own service
   account, oauth_scopes = ["https://www.googleapis.com/auth/cloud-platform"], workload_metadata_config { mode = "GKE_METADATA" } }.
 - Filestore (google_filestore_instance): tier = "BASIC_HDD", location = a zone of the region (for example "${var.region}-a"),
