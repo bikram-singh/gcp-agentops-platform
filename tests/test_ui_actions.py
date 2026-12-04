@@ -261,3 +261,43 @@ def test_quality_tile_reads_the_newest_evaluation(local, monkeypatch):
     (ev / "20261204T000000Z-3.json").write_text("not json")
     q = c.get("/api/quality").json()
     assert q["passed"] == 12 and q["total"] == 12 and q["run_url"] == "u"
+
+
+def test_job_outcome_is_kept_so_a_reloaded_page_can_show_it(local):
+    import time
+
+    from ui import actions as acts
+
+    c, base = local
+    _planned_run(base, "demo")
+
+    def work(j):
+        j["steps"].append({"agent": "deployer_applier", "text": "it failed"})
+        raise RuntimeError("Error 403: API not enabled")
+
+    jid = acts._start_job("deploy", "Deploy demo", work, "u", "demo")
+    for _ in range(50):
+        if acts._JOBS[jid]["state"] != "running":
+            break
+        time.sleep(0.05)
+    got = c.get("/api/runs/demo/last_job", headers=H).json()["job"]
+    assert got["state"] == "failed" and "403" in got["error"] and got["steps"][0]["agent"] == "deployer_applier"
+    row = [r for r in c.get("/api/runs", headers=H).json()["runs"] if r["run_id"] == "demo"][0]
+    assert row["last_job"]["state"] == "failed"
+    assert c.get("/api/jobs/active", headers=H).json() == {"job": None}
+
+
+def test_a_running_job_can_be_found_again(local):
+    import threading
+
+    from ui import actions as acts
+
+    c, base = local
+    _planned_run(base, "demo2")
+    gate = threading.Event()
+    jid = acts._start_job("plan", "Plan demo2", lambda j: gate.wait(5), "u", "demo2")
+    try:
+        job = c.get("/api/jobs/active", headers=H).json()["job"]
+        assert job["id"] == jid and job["kind"] == "plan" and job["run_id"] == "demo2"
+    finally:
+        gate.set()

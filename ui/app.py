@@ -139,6 +139,13 @@ PAGE = r"""<!doctype html>
  .box .t{position:relative}
  .box .t .sp{position:absolute;right:.3rem;top:50%;margin:0;width:20px;height:20px;transform:translateY(-58%)}
  @media(prefers-reduced-motion:reduce){.sp .arc{animation-duration:6s}}
+ .waitn{display:flex;align-items:center;gap:.5rem;background:#fff7e6;border:1px solid #f0d9a8;color:#8a5a12;border-radius:10px;padding:.5rem .8rem;margin:.7rem 0;font-weight:600;font-size:.9rem}
+ .waitn .sp{position:static;margin:0;width:18px;height:18px;flex:none}
+ .sp.w svg{animation:wt2 2.4s ease-in-out infinite}
+ @keyframes wt2{0%,100%{transform:rotate(0)}45%,55%{transform:rotate(180deg)}}
+ .box button.s.active.wait{background:#fff7e6;color:#8a5a12;border:1.5px solid #e0a43a;animation:wtp 1.6s ease-in-out infinite}
+ @keyframes wtp{50%{box-shadow:0 0 0 5px rgba(224,164,58,.28)}}
+ @media(prefers-reduced-motion:reduce){.sp.w svg,.box button.s.active.wait{animation:none}}
  .okc{color:var(--ok)!important;font-weight:700}
 
  .box button.s{margin:0;padding:.4rem .3rem;border-radius:99px;font-size:.78rem;font-weight:600;background:#fff;color:var(--muted);border:1px solid var(--line);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -325,6 +332,11 @@ function designState(steps,finished){
 const SPIN='<svg viewBox="0 0 48 48" aria-hidden="true"><g class="arc" fill="none" stroke="#6c63e6" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round"><path d="M41.2 36.0A21 21 0 1 1 42.2 13.5"/><path d="M43.2 6.6L42.2 13.5L35.7 10.9"/></g><g fill="#d6dcff" stroke="#0b2a6b" stroke-width="2.6" stroke-linejoin="round" transform="translate(24 24) scale(.78) translate(-24 -24)"><g transform="translate(24 24)"><rect x="-3.6" y="-15" width="7.2" height="8" rx="1.4"/><rect x="-3.6" y="-15" width="7.2" height="8" rx="1.4" transform="rotate(60)"/><rect x="-3.6" y="-15" width="7.2" height="8" rx="1.4" transform="rotate(120)"/><rect x="-3.6" y="-15" width="7.2" height="8" rx="1.4" transform="rotate(180)"/><rect x="-3.6" y="-15" width="7.2" height="8" rx="1.4" transform="rotate(240)"/><rect x="-3.6" y="-15" width="7.2" height="8" rx="1.4" transform="rotate(300)"/></g><circle cx="24" cy="24" r="11.5"/><circle cx="24" cy="24" r="4" fill="#fff"/></g></svg>';
 function spinner(){const e=document.createElement('span');e.className='sp';e.innerHTML=SPIN;return e;}
 function busyHead(text,cls){const h=el('h2');h.append(el('span',cls||'blink',text),spinner());return h;}
+const WAITSVG='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12M6 21h12M7 3c0 5 5 6 5 9s-5 4-5 9M17 3c0 5-5 6-5 9s5 4 5 9" fill="none" stroke="#c98a1c" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M9 19c.8-2 2-2.6 3-2.6s2.2.6 3 2.6z" fill="#e0a43a"/></svg>';
+function waitIcon(){const e=document.createElement('span');e.className='sp w';e.innerHTML=WAITSVG;return e;}
+function waitNote(text){const d=el('div','waitn');d.append(waitIcon(),el('span',null,text));return d;}
+function humanWait(){const r=S.run;if(!actions||!r||jobRunning())return null;
+  return ({designed:[4,'Create plan'],planned:[5,'Approve'],approved:[6,'Deploy to sandbox']})[r.status]||null;}
 function jobRunning(){return !!(S.job&&S.job.state==='running');}
 function chipStates(){
   const c=Array(8).fill('todo'),j=S.job,r=S.run,st=r?r.status:null;
@@ -348,8 +360,10 @@ function renderChips(){
   ['ch_design','ch_plan','ch_approve','ch_deploy'].forEach(id=>{$(id).textContent='';});
   ['design','plan','approve','deploy'].forEach(n=>{$('sp_'+n).textContent='';});
   if(jobRunning())c.forEach((st,i)=>{if(st==='active')$('sp_'+boxes[i].slice(3)).append(spinner().firstChild);});
+  const hw=humanWait();
+  if(hw&&c[hw[0]]==='active'){const slot=$('sp_'+boxes[hw[0]].slice(3));slot.append(waitIcon().firstChild);slot.title='Waiting for you: '+hw[1];}
   c.forEach((st,i)=>{
-    const b=el('button','s '+st+(st==='active'&&jobRunning()?' pulse':''),(st==='done'?'\u2713 ':st==='bad'?'\u2717 ':'')+NAMES[i]);
+    const b=el('button','s '+st+(st==='active'&&jobRunning()?' pulse':'')+(hw&&i===hw[0]&&st==='active'?' wait':''),(st==='done'?'\u2713 ':st==='bad'?'\u2717 ':'')+NAMES[i]);
     b.onclick=()=>{if(AG[i]){S.focus=AG[i];S.detOpen=true;render();const t=document.querySelector('[data-agent="'+AG[i]+'"]');if(t)t.scrollIntoView({behavior:'smooth',block:'center'});}};
     $(boxes[i]).append(b);
   });
@@ -372,7 +386,7 @@ function details(){
   const d=document.createElement('details');d.className='det';d.open=S.detOpen;
   d.ontoggle=()=>{S.detOpen=d.open;};
   d.append(el('summary',null,'Agent details'));
-  if(!S.steps.length){d.append(el('p','note','Agent output is kept for the run you create in this session. Open a run again after a reload and only its plan summary is shown.'));return d;}
+  if(!S.steps.length){d.append(el('p','note','No agent output was saved for this run yet.'));return d;}
   for(const s of S.steps){const b=el('div','step');b.dataset.agent=s.agent;b.append(el('h3',null,s.agent),el('pre',null,s.text));if(S.focus===s.agent)b.className+=' focus';d.append(b);}
   return d;
 }
@@ -426,6 +440,7 @@ function panel(){
     t.append(tile('Security',v==='design_bad'?'Failed':(lastStep('security_reviewer')?'PASS':'Checked at plan'),v==='design_bad'?'bad':'ok'),tile('Estimated cost / month',m?m[0]:'See FinOps details'));
     if(u&&u.total_tokens)t.append(tile('AI used for this design',fmtTok(u.total_tokens)+' tokens, about USD '+Number(u.usd).toFixed(3)));
     box.append(t,details());
+    if(v==='designed')box.append(waitNote('Waiting for you: click \u201cCreate plan\u201d to continue. Nothing is created yet.'));
     const bar=el('div','bar');
     if(v==='designed')bar.append(btn('Create plan','primary',()=>startPlan(r.run_id)));
     bar.append(btn(v==='designed'?'Start over':'Change request','',newRequest));
@@ -439,6 +454,7 @@ function panel(){
     box.append(t);
     if(r.by_type){const l=el('div','rl');for(const k of Object.keys(r.by_type)){const row=el('div','row');row.append(el('span','mono',k),el('span','note',String(r.by_type[k])));l.append(row);}box.append(l);}
     box.append(details());
+    box.append(waitNote('Waiting for your approval: type the run id and click Approve to continue.'));
     box.append(el('p','note','Approving lets the Deployer create '+r.resources+' resources in '+r.project+'. Only you can do this; the agents cannot.'));
     box.append(confirmRow(r,'Approve','ok',v=>post('/api/actions/'+r.run_id+'/approve',{confirm:v}).then(()=>refreshRun(r.run_id)).catch(e=>{S.err=e.message;render();})));
     box.append(errLine());return;
@@ -454,6 +470,7 @@ function panel(){
   }
   if(v==='approved'){
     box.append(el('h2',null,'Approved'),run,el('p','note','The plan is locked. Any change to the files makes it stale. Deploy creates the resources in '+r.project+'.'));
+    box.append(waitNote('Waiting for you: click \u201cDeploy to sandbox\u201d to start the deployment.'));
     const bar=el('div','bar');bar.append(btn('Deploy to sandbox','primary',()=>startDeploy(r.run_id)));box.append(bar,details(),errLine());return;
   }
   if(v==='deploying'){box.append(busyHead('Deploying'),el('p','note blink','Applying the plan, then the Observer checks health and drift.'),run,details());return;}
@@ -546,6 +563,32 @@ async function post(path,body){
   if(!r.ok)throw new Error(typeof d.detail==='string'?d.detail:JSON.stringify(d.detail||'Request failed'));
   return d;
 }
+async function loadLast(run){
+  // After a reload the agent output and any error are gone from the page, so read them back from the run's saved last job.
+  if(!run||jobRunning())return;
+  try{
+    const r=await fetch('/api/runs/'+run.run_id+'/last_job',{headers:H});if(!r.ok)return;
+    const lj=(await r.json()).job;if(!lj)return;
+    if(!S.steps.length){S.steps=lj.steps||[];S.base=S.steps;}
+    if(lj.state==='failed'&&lj.error&&!S.err)S.err=lj.error;
+  }catch(e){}
+}
+async function resumeActive(){
+  // A job that was still running when the page was reloaded: pick it up and keep following it.
+  try{
+    const r=await fetch('/api/jobs/active',{headers:H});if(!r.ok)return false;
+    const j=(await r.json()).job;if(!j)return false;
+    S.job={kind:j.kind,state:'running',steps:j.steps||[],run_id:j.run_id};S.steps=S.base.concat(j.steps||[]);
+    if(j.run_id){const f=S.runs.find(x=>x.run_id===j.run_id);if(f){S.run=f;location.hash='run='+f.run_id;}}
+    autoTab();render();pollJob(j.id,j.kind);return true;
+  }catch(e){return false;}
+}
+async function quietRefresh(){
+  if(!actions||jobRunning())return;
+  const before=S.run?S.run.status:null,n=S.runs.length;
+  await loadRuns();
+  if((S.run?S.run.status:null)!==before||S.runs.length!==n){if(S.run)await loadLast(S.run);autoTab();render();}
+}
 async function loadRuns(){
   const r=await fetch('/api/runs',{headers:H});if(!r.ok)return;
   S.runs=(await r.json()).runs;
@@ -553,7 +596,7 @@ async function loadRuns(){
   if(S.run){const f=S.runs.find(x=>x.run_id===S.run.run_id);if(f)S.run=f;}
 }
 async function refreshRun(id){await loadRuns();S.run=S.runs.find(x=>x.run_id===id)||S.run;S.err='';S.delAsk=false;autoTab();render();}
-function selectRun(id){S.run=S.runs.find(x=>x.run_id===id)||null;S.job=null;S.steps=[];S.base=[];S.err='';S.delAsk=false;location.hash='run='+id;autoTab();render();window.scrollTo({top:0,behavior:'smooth'});}
+async function selectRun(id){S.run=S.runs.find(x=>x.run_id===id)||null;S.job=null;S.steps=[];S.base=[];S.err='';S.delAsk=false;location.hash='run='+id;autoTab();render();window.scrollTo({top:0,behavior:'smooth'});await loadLast(S.run);render();}
 function newRequest(){S.run=null;S.job=null;S.steps=[];S.base=[];S.err='';S.delAsk=false;history.replaceState(null,'',location.pathname);showTab('design');}
 
 async function pollJob(id,kind){
@@ -583,7 +626,11 @@ async function startJob(path,body,kind){
     const d=await post(path,body);
     S.job={kind,state:'running',steps:[]};
     render();pollJob(d.job_id,kind);
-  }catch(e){S.err=e.message;render();}
+  }catch(e){
+    S.err=e.message;
+    if(/not approved|already|Run is|stale|Another job/i.test(e.message)){S.err=e.message+' This page was out of date and has been refreshed.';await loadRuns();if(S.run)await loadLast(S.run);autoTab();}
+    render();
+  }
 }
 function startDesign(){
   const text=(S.text||'').trim();
@@ -639,8 +686,9 @@ async function del2(id,confirm){
     const h=(location.hash.match(/run=([\w-]+)/)||[])[1];
     const hr=h&&S.runs.find(x=>x.run_id===h);
     // Reopen the run in the address only if it is the newest or still deployed; an older run would be a dead end.
-    if(hr&&(hr.status==='applied'||hr.status==='partial'||S.runs[0].run_id===h)){S.run=hr;autoTab();}
-    else if(h)history.replaceState(null,'',location.pathname);}
+    if(hr&&(hr.status==='applied'||hr.status==='partial'||S.runs[0].run_id===h)){S.run=hr;autoTab();await loadLast(hr);}
+    else if(h)history.replaceState(null,'',location.pathname);
+    await resumeActive();}
   else{$('phasebar').style.display='none';$('tabY').style.display='none';$('tabX').style.display='none';$('tabA').style.display='none';
     const b=$('modebanner');b.className='banner';b.textContent='Design-only mode: designs, reviews and costs. To deploy, run this UI on your machine with AGENTOPS_UI_ACTIONS=true.';}
   render();
@@ -661,6 +709,7 @@ async function del2(id,confirm){
       qd.append(tb);
       $('qtoggle').onclick=()=>{const x=$('qdetail'),open=x.style.display==='none';x.style.display=open?'block':'none';$('qtoggle').textContent=open?'Hide results':'View results';};}}catch(e){}
   setInterval(()=>{if(actions)renderBanner();},60000);
+  setInterval(quietRefresh,15000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)quietRefresh();});
 })();
 </script></div></body></html>"""
 

@@ -122,17 +122,45 @@ def list_runs() -> list[dict]:
                 out.append({"run_id": d.name, "live_since": since, "deadline": due.isoformat() if due else None, "usage": used,
                             "extensions": reaper.extensions(d), "request": req.read_text(encoding="utf-8") if req.exists() else "",
                             "items": items, "status": run_status(d), "project": s.get("project"),
+                            "last_job": {k: (_last_job(d) or {}).get(k) for k in ("kind", "state", "error", "finished")} if (d / "LAST_JOB.json").exists() else None,
                             "resources": (s.get("resources") or {}).get("total"), "by_type": (s.get("resources") or {}).get("by_type"),
                             "cost": s.get("cost"),
                             "violations": s.get("violations", [])})
     return out
 
 
-def _start_job(kind: str, label: str, fn, who: str | None = None) -> str:
+def _persist_job(job: dict) -> None:
+    """Keep the outcome of a job with its run, so a reloaded page can show what happened (and any error)."""
+    rid = job.get("run_id")
+    if not rid or not _RUN_ID.match(str(rid)):
+        return
+    d = Path(config.OUTPUT_DIR) / rid
+    if not d.is_dir():
+        return
+    keep = {k: job.get(k) for k in ("kind", "label", "state", "error", "usage", "by", "started", "finished")}
+    keep["steps"] = [{"agent": x.get("agent"), "text": str(x.get("text", ""))[:6000]} for x in job.get("steps", [])][-12:]
+    try:
+        (d / "LAST_JOB.json").write_text(json.dumps(keep, default=str), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def _last_job(d: Path) -> dict | None:
+    f = d / "LAST_JOB.json"
+    if not f.exists():
+        return None
+    try:
+        return json.loads(f.read_text(encoding="utf-8"))
+    except ValueError:
+        return None
+
+
+def _start_job(kind: str, label: str, fn, who: str | None = None, run_id: str | None = None) -> str:
     if not _LOCK.acquire(blocking=False):
         raise HTTPException(409, "Another job is still running. Wait for it to finish.")
     job_id = uuid.uuid4().hex[:12]
-    _JOBS[job_id] = {"kind": kind, "label": label, "state": "running", "steps": [], "error": None, "by": who}
+    _JOBS[job_id] = {"kind": kind, "label": label, "state": "running", "steps": [], "error": None, "by": who,
+                     "run_id": run_id, "started": datetime.now(timezone.utc).isoformat()}
 
     def work() -> None:
         hosting.set_actor(who)
@@ -143,6 +171,8 @@ def _start_job(kind: str, label: str, fn, who: str | None = None) -> str:
             _JOBS[job_id]["state"] = "failed"
             _JOBS[job_id]["error"] = f"{type(exc).__name__}: {exc}"[:500]
         finally:
+            _JOBS[job_id]["finished"] = datetime.now(timezone.utc).isoformat()
+            _persist_job(_JOBS[job_id])
             _LOCK.release()
 
     threading.Thread(target=work, daemon=True).start()
@@ -293,6 +323,22 @@ def runs(request: Request) -> dict:
     return {"runs": list_runs()}
 
 
+@router.get("/api/jobs/active")
+def active_job(request: Request) -> dict:
+    """The job that is running right now, if any, so a page that was reloaded can pick it up again."""
+    _guard(request)
+    for jid, j in _JOBS.items():
+        if j.get("state") == "running":
+            return {"job": {"id": jid, **j}}
+    return {"job": None}
+
+
+@router.get("/api/runs/{run_id}/last_job")
+def last_job(run_id: str, request: Request) -> dict:
+    _guard(request)
+    return {"job": _last_job(_run_dir(run_id))}
+
+
 @router.get("/api/jobs/{job_id}")
 def job(job_id: str, request: Request) -> dict:
     _guard(request)
@@ -387,7 +433,7 @@ def plan(run_id: str, request: Request) -> dict:
         if res.get("status") == "error":
             raise RuntimeError(res.get("reason") or f"plan failed at step {res.get('step')}")
 
-    return {"job_id": _start_job("plan", f"Plan {run_id}", work, who)}
+    return {"job_id": _start_job("plan", f"Plan {run_id}", work, who, run_id)}
 
 
 @router.post("/api/actions/{run_id}/approve")
@@ -430,7 +476,7 @@ def deploy(run_id: str, request: Request) -> dict:
         audit.record("agent_usage", run_id, step="deploy", tokens=u.get("total_tokens"), usd=u.get("usd"))
         _remember_tested(d)
 
-    return {"job_id": _start_job("deploy", f"Deploy and verify {run_id}", work, who)}
+    return {"job_id": _start_job("deploy", f"Deploy and verify {run_id}", work, who, run_id)}
 
 
 @router.post("/api/actions/{run_id}/extend")
@@ -459,7 +505,7 @@ def teardown(run_id: str, body: ConfirmBody, request: Request) -> dict:
         if res["status"] != "destroyed":
             raise RuntimeError(res.get("reason", "destroy failed"))
 
-    return {"job_id": _start_job("teardown", f"Destroy {run_id}", work, who)}
+    return {"job_id": _start_job("teardown", f"Destroy {run_id}", work, who, run_id)}
 
 
 _REMOVABLE = ("destroyed", "designed", "blocked", "stale", "planned", "approved")
