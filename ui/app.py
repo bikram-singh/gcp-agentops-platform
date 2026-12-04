@@ -180,7 +180,6 @@ PAGE = r"""<!doctype html>
  <span class="qmsg" id="qmsg"></span><button class="qlink" id="qtoggle" type="button">View results</button>
  <div id="qdetail" style="display:none"></div>
 </div>
-</div>
 <div id="livebanner" class="livebanner" style="display:none"></div>
 <div class="tabs"><button id="tabD" class="tab on">Design</button><button id="tabY" class="tab">Deploy</button><button id="tabX" class="tab">Delete resources <span id="tdcount"></span></button><button id="tabA" class="tab">Audit</button></div>
 <div id="pane1">
