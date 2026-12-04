@@ -77,7 +77,7 @@ def test_backend_file_written_only_when_bucket_set(monkeypatch, tmp_path):
 
 
 def test_security_review_handles_backend_file(monkeypatch, tmp_path):
-    (tmp_path / "main.tf").write_text('resource "google_pubsub_topic" "t" {\n  name = "x"\n  labels = { app = "a" }\n}\n')
+    (tmp_path / "main.tf").write_text('resource "random_id" "suffix" {\n byte_length = 2\n}\nresource "google_pubsub_topic" "t" {\n  name = "x-${random_id.suffix.hex}"\n  labels = { app = "a" }\n}\n')
     monkeypatch.setenv("AGENTOPS_STATE_BUCKET", "b")
     assert hosting.write_backend(tmp_path, "r1") is True
     res = review_directory(tmp_path)

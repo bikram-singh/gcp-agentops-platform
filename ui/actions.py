@@ -119,7 +119,11 @@ def list_runs() -> list[dict]:
                 except ValueError:
                     used = None
                 due = reaper.deadline(d)
-                out.append({"run_id": d.name, "live_since": since, "deadline": due.isoformat() if due else None, "usage": used,
+                try:
+                    appr = json.loads((d / "APPROVAL.json").read_text(encoding="utf-8")) if (d / "APPROVAL.json").exists() else {}
+                except ValueError:
+                    appr = {}
+                out.append({"run_id": d.name, "approved_by": appr.get("approved_by"), "approved_at": appr.get("approved_at"), "live_since": since, "deadline": due.isoformat() if due else None, "usage": used,
                             "extensions": reaper.extensions(d), "request": req.read_text(encoding="utf-8") if req.exists() else "",
                             "items": items, "status": run_status(d), "project": s.get("project"),
                             "last_job": {k: (_last_job(d) or {}).get(k) for k in ("kind", "state", "error", "finished")} if (d / "LAST_JOB.json").exists() else None,
@@ -293,6 +297,32 @@ def quality() -> dict:
 def tested(request: Request) -> dict:
     _guard(request)
     return {"requests": tested_requests()}
+
+
+@router.get("/api/runs/{run_id}/timeline")
+def run_timeline(run_id: str, request: Request) -> dict:
+    """What happened to one run, oldest first, from the audit trail (who did each step and when)."""
+    _guard(request)
+    if not _RUN_ID.match(run_id):
+        raise HTTPException(400, "bad run id")
+    path = Path(config.OUTPUT_DIR) / "audit.jsonl"
+    rows: list[dict] = []
+    if path.exists():
+        for line in path.read_text(encoding="utf-8").splitlines():
+            try:
+                row = json.loads(line)
+            except ValueError:
+                continue
+            if row.get("run_id") != run_id:
+                continue
+            try:
+                details = json.loads(row.get("details") or "{}")
+            except ValueError:
+                details = {}
+            rows.append({"ts": row.get("ts"), "event": row.get("event"), "actor": row.get("actor"),
+                         "details": {k: details[k] for k in ("resources", "attempt", "count", "reason", "address", "outcome",
+                                                              "usd", "tokens", "step", "hours") if k in details}})
+    return {"run_id": run_id, "events": rows[-100:]}
 
 
 @router.get("/api/audit")

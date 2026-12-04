@@ -23,6 +23,11 @@ def main() -> int:
     args = ap.parse_args()
     from evals import runner
 
+    try:
+        runner.check_credentials()
+    except runner.CredentialsError as exc:
+        print(f"Stopped before running any case: {exc}")
+        return 2
     results = runner.run_suite(args.cases.split(",") if args.cases else None)
     runner.save(results, Path("evals/results"))
     text = runner.report(results)

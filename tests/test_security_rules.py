@@ -2,9 +2,10 @@ from agents.security_reviewer import rules
 
 GOOD = '''
 variable "project_id" { type = string }
-resource "google_compute_network" "vpc" { name = "v" }
+resource "random_id" "suffix" { byte_length = 2 }
+resource "google_compute_network" "vpc" { name = "v-${random_id.suffix.hex}" }
 resource "google_compute_global_address" "peer" {
-  name = "p"
+  name = "p-${random_id.suffix.hex}"
   purpose = "VPC_PEERING"
   address_type = "INTERNAL"
   prefix_length = 16
@@ -16,7 +17,7 @@ resource "google_service_networking_connection" "conn" {
   reserved_peering_ranges = [google_compute_global_address.peer.name]
 }
 resource "google_sql_database_instance" "pg" {
-  name = "pg"
+  name = "pg-${random_id.suffix.hex}"
   database_version = "POSTGRES_15"
   encryption_key_name = google_kms_crypto_key.k.id
   settings {
@@ -28,7 +29,7 @@ resource "google_sql_database_instance" "pg" {
   }
 }
 resource "google_cloud_run_v2_service" "svc" {
-  name = "s"
+  name = "s-${random_id.suffix.hex}"
   project = var.project_id
   ingress = "INGRESS_TRAFFIC_INTERNAL_ONLY"
   labels = { app = "agentops" }
@@ -152,3 +153,14 @@ def test_typed_name_iam_target_is_flagged_and_reference_is_not(tmp_path):
     (tmp_path / "main.tf").write_text(TYPED_NAME.replace('subscription = "uploads-sub"', "subscription = google_pubsub_subscription.s.name"))
     r2 = rules.review_directory(tmp_path)
     assert "IAM-LITERAL-TARGET" not in {f["rule"] for f in r2["findings"]}
+
+
+def test_fixed_names_are_flagged_and_suffixed_names_are_not(tmp_path):
+    fixed = 'resource "google_pubsub_topic" "t" {\n name = "events"\n}\n'
+    (tmp_path / "main.tf").write_text(fixed)
+    res = rules.review_directory(tmp_path)
+    assert any(f["rule"] == "UNIQUE-NAME" and f["severity"] == "FAIL" for f in res["findings"])
+    (tmp_path / "main.tf").write_text('resource "random_id" "suffix" {\n byte_length = 2\n}\n'
+                                      'resource "google_pubsub_topic" "t" {\n name = "events-${random_id.suffix.hex}"\n}\n')
+    res = rules.review_directory(tmp_path)
+    assert not any(f["rule"] == "UNIQUE-NAME" for f in res["findings"])

@@ -166,6 +166,15 @@ PAGE = r"""<!doctype html>
  .livebanner{border-radius:10px;padding:.6rem .9rem;margin:.6rem 0;font-size:.9rem;border:1px solid #f0b4b4;background:#fdeeee;color:#9b1c1c}
  .livebanner.ok{border-color:#cfe3d4;background:#eef8f0;color:#25643a}
  .over{color:#b42318;font-weight:600}
+ .by{color:var(--muted);font-size:.78rem;margin-top:.15rem}
+ .costcard{background:#f3f6fd;border-radius:10px;padding:.65rem .85rem;margin:.9rem 0;font-size:.9rem}
+ .costcard .bar2{height:7px;border-radius:99px;background:#dbe3f5;margin-top:.45rem;overflow:hidden}
+ .costcard .bar2 i{display:block;height:100%;background:var(--blue);border-radius:99px}
+ .costcard.hot .bar2 i{background:#d9822b}
+ .tl{margin:.4rem 0 0;padding:0;list-style:none}
+ .tl li{display:flex;gap:.6rem;padding:.3rem 0;border-bottom:1px solid var(--line);font-size:.88rem}
+ .tl .w{min-width:10.5rem;color:var(--muted)}
+ .tl .who{color:var(--muted)}
  .req{color:var(--muted);font-size:.8rem;margin-top:.15rem;max-width:34rem}
  .items{font-family:var(--mono);font-size:.74rem;color:var(--muted);line-height:1.55;margin-top:.35rem}
  .items b{color:var(--text);font-weight:600}
@@ -305,6 +314,7 @@ function itemsEl(run){
 function runCell(run,withItems){
   const d=el('div');d.append(el('div','mono',run.run_id));
   if(run.request)d.append(el('div','req',run.request));
+  if(run.approved_by)d.append(el('div','by','Approved by '+run.approved_by+(run.approved_at?' on '+fmtWhen(run.approved_at):'')));
   if(withItems&&ageEl(run))d.append(ageEl(run));
   if(withItems&&run.items&&run.items.length)d.append(itemsEl(run));
   return d;
@@ -402,7 +412,56 @@ function confirmRow(run,verb,cls,onGo){
   inp.oninput=()=>{e.textContent='';};
   wrap.append(inp,e,go);return wrap;
 }
+const EVT={designed:'Designed',planned:'Plan created',plan_blocked:'Plan blocked by the deploy guard',approved:'Approved',
+  applied:'Deployed',apply_failed:'Deploy failed',apply_refused:'Deploy refused',apply_retry:'Retried after a temporary Google error',
+  apply_retry_blocked:'Retry could not run',adopted_existing:'Adopted a resource that already existed',adopt_blocked:'Adopting an existing resource was blocked',
+  observed:'Health and drift checked',extended:'Auto-delete extended',auto_delete_started:'Auto-delete started',auto_deleted:'Deleted automatically',
+  auto_delete_failed:'Automatic delete failed',destroyed:'Deleted',destroy_failed:'Delete failed',agent_usage:'Agent usage recorded',apply_timeout:'Deploy timed out'};
+function fmtWhen(ts){try{return new Date(ts).toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});}catch(e){return ts||'';}}
+function evtNote(e){const d=e.details||{};
+  if(e.event==='applied'&&d.resources)return ' ('+d.resources+' resources)';
+  if(e.event==='apply_retry'&&d.attempt)return ' (attempt '+(d.attempt+1)+')';
+  if(e.event==='agent_usage'&&d.usd!=null)return ' (USD '+Number(d.usd).toFixed(2)+')';
+  if(e.event==='extended'&&d.hours)return ' ('+d.hours+' h)';return '';}
+function timelineEl(r){
+  const d=document.createElement('details');d.className='det';d.open=!!S.tlOpen;
+  const key=r.run_id+'|'+r.status;
+  const body=el('div');
+  const fill=()=>{body.textContent='';
+    const rows=(S.tl&&S.tl.key===key)?S.tl.rows:null;
+    if(!rows){body.append(el('p','note','Loading...'));return;}
+    if(!rows.length){body.append(el('p','note','No events recorded for this run yet.'));return;}
+    const ul=el('ul','tl');
+    for(const e of rows){const li=document.createElement('li');
+      li.append(el('span','w',fmtWhen(e.ts)),el('span',null,(EVT[e.event]||e.event)+evtNote(e)),el('span','who',e.actor?' by '+e.actor:''));ul.append(li);}
+    body.append(ul);};
+  const load=async()=>{
+    if(S.tl&&S.tl.key===key){fill();return;}
+    fill();
+    try{const x=await fetch('/api/runs/'+r.run_id+'/timeline',{headers:H});const j=await x.json();
+      S.tl={key,rows:x.ok?(j.events||[]):[]};}catch(e){S.tl={key,rows:[]};}
+    if(d.open)fill();};
+  d.ontoggle=()=>{S.tlOpen=d.open;if(d.open)load();};
+  d.append(el('summary',null,'Run timeline'),body);if(d.open)load();
+  return d;
+}
+function costCard(r){
+  if(!r||!r.cost||!r.cost.cap)return null;
+  const hi=Number(r.cost.high||0),cap=Number(r.cost.cap),pct=Math.max(0,Math.min(100,Math.round(hi/cap*100)));
+  const c=el('div','costcard'+(pct>=75?' hot':''));
+  c.append(el('div',null,'Monthly worst case USD '+hi+' of the USD '+cap+' cap ('+pct+'%). A short test costs a fraction of this.'));
+  const b=el('div','bar2');const i=document.createElement('i');i.style.width=Math.max(2,pct)+'%';b.append(i);c.append(b);return c;
+}
 function panel(){
+  panelInner();
+  const box=$('work'),r=S.run,v=view();
+  if(r&&['designed','blocked','planned','approved','applied','partial','destroyed'].includes(r.status)&&!jobRunning()&&S.tab===tabOf(v)){
+    const cc=['planned','approved','applied','partial'].includes(r.status)?costCard(r):null;
+    if(cc){const t=box.querySelector('.tiles');if(t)t.insertAdjacentElement('afterend',cc);else{const h=box.querySelector('h2');if(h)h.insertAdjacentElement('afterend',cc);}}
+    box.append(timelineEl(r));
+  }
+}
+function panelInner(){
   const box=$('work');box.textContent='';
   const v=view(),r=S.run;
   const t=tabOf(v);
@@ -431,7 +490,7 @@ function panel(){
   if(r){run.textContent='';run.append(el('strong','','Run id: '),el('strong','mono',r.run_id));}
   if(v==='designing'){
     const n=designState(S.job.steps,false).filter(x=>x==='done').length;
-    box.append(busyHead('Designing'),el('p','note blink','Architect, then Terraform and Security review (up to 3 tries), then FinOps. This takes a few minutes. '+n+' of 4 agents finished.'),details());return;
+    box.append(busyHead('Designing'),el('p','note blink','Architect, then Terraform and Security review (up to 3 tries), then FinOps. This takes a few minutes. '+n+' of 4 agents finished.'),...(S.dupNote?[el('p','note',S.dupNote)]:[]),details());return;
   }
   if(v==='designed'||v==='design_bad'){
     box.append(el('h2',null,v==='design_bad'?'Security review did not pass':'Design ready'));
@@ -641,6 +700,9 @@ function startDesign(){
   const text=(S.text||'').trim();
   if(text.length<10){S.err='Describe the request in a sentence or more.';render();return;}
   if(!actions){designOnly(text);return;}
+  const norm=x=>String(x||'').toLowerCase().replace(/\s+/g,' ').trim();
+  const dup=S.runs.find(x=>(x.status==='applied'||x.status==='partial')&&norm(x.request)===norm(text));
+  S.dupNote=dup?'The same request is already live as '+dup.run_id+'. This creates a separate copy with its own names. Delete one of them when you are done.':'';
   S.run=null;S.steps=[];S.base=[];S.delAsk=false;history.replaceState(null,'',location.pathname);showTab('design',true);
   startJob('/api/actions/design',{request:text},'design');
 }

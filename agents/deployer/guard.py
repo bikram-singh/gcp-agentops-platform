@@ -4,6 +4,7 @@ Pure functions (no I/O) so they are easy to test. The plan comes from `terraform
 """
 from __future__ import annotations
 
+import os
 import re
 
 ALLOWED_TYPES = {
@@ -67,6 +68,32 @@ ALLOWED_DATA_TYPES = {
 }
 
 
+DEFAULT_REGIONS = "asia-south1,asia-south2"
+_ZONE = re.compile(r"^([a-z]+-[a-z]+\d+)-[a-z]$")
+
+
+def allowed_regions() -> tuple[str, ...]:
+    """Regions a sandbox deploy may use (AGENTOPS_ALLOWED_REGIONS, comma separated). Empty setting means any region."""
+    raw = os.getenv("AGENTOPS_ALLOWED_REGIONS", DEFAULT_REGIONS)
+    return tuple(x.strip().lower() for x in raw.split(",") if x.strip())
+
+
+def _region_problem(after: dict, allowed: tuple[str, ...]) -> str | None:
+    """The first location in a planned resource that is outside the allowed regions, or None."""
+    for key in ("region", "location", "zone"):
+        v = after.get(key)
+        if not isinstance(v, str) or not v:
+            continue  # unknown until apply, or not set
+        low = v.lower()
+        if low in {"global", "regional"} or "/" in low:
+            continue
+        zone = _ZONE.match(low)
+        region = zone.group(1) if zone else low
+        if region not in allowed:
+            return f"{key} '{v}' is outside the allowed regions ({', '.join(allowed)})"
+    return None
+
+
 def _config_refs(plan: dict, address: str, attribute: str) -> list[str]:
     """References used by a resource attribute in the configuration (for values unknown until apply)."""
     address = re.sub(r"\[[^\]]*\]$", "", address)  # the configuration has no for_each key or count index
@@ -81,12 +108,13 @@ def _config_refs(plan: dict, address: str, attribute: str) -> list[str]:
 
 
 def evaluate_plan(plan: dict, cost_high: float, max_monthly_usd: float, project: str | None = None,
-                  adopted: frozenset | set = frozenset()) -> list[str]:
+                  adopted: frozenset | set = frozenset(), regions: tuple[str, ...] | None = None) -> list[str]:
     """Return a list of violations (empty list means the plan may be deployed after human approval).
 
     `adopted` holds addresses of existing resources that were imported into the state; for those an in-place update is allowed.
     """
     violations: list[str] = []
+    allowed = allowed_regions() if regions is None else regions
     for rc in plan.get("resource_changes", []):
         change = rc.get("change", {})
         actions = change.get("actions", [])
@@ -106,6 +134,10 @@ def evaluate_plan(plan: dict, cost_high: float, max_monthly_usd: float, project:
             violations.append(f"{addr}: would be created in project '{after.get('project')}', not the sandbox '{project}'")
         if project and rtype not in {"random_password", "random_id"} and "project" in after and after.get("project") is None:
             violations.append(f"{addr}: project is not set in the plan, refusing (could land in the wrong project)")
+        if allowed:
+            problem = _region_problem(after, allowed)
+            if problem:
+                violations.append(f"{addr}: {problem}")
         if rtype == "google_project_service":
             api = after.get("service")
             if api not in ALLOWED_APIS:

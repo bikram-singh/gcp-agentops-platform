@@ -131,6 +131,10 @@ resource "google_cloud_run_v2_service" "ui" {
         value = tostring(var.ui_max_monthly_usd)
       }
       env {
+        name  = "AGENTOPS_ALLOWED_REGIONS"
+        value = var.ui_allowed_regions
+      }
+      env {
         name  = "AGENTOPS_OUTPUT_DIR"
         value = "/data/output"
       }
@@ -276,4 +280,10 @@ resource "google_compute_global_forwarding_rule" "ui_http" {
   port_range            = "80"
   target                = google_compute_target_http_proxy.ui_redirect.id
   ip_address            = google_compute_global_address.ui.id
+}
+
+variable "ui_allowed_regions" {
+  description = "Regions a sandbox deploy may use, comma separated. The deploy guard blocks any plan outside them. Empty means any region."
+  type        = string
+  default     = "asia-south1,asia-south2"
 }

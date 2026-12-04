@@ -386,10 +386,43 @@ def rule_literal_iam_targets(resources):
     return out
 
 
+# The attribute that holds the name Terraform sends to Google, per resource type. A fixed value collides with a leftover or
+# another user's run (and deleted Cloud SQL names stay blocked for about a week), so each must carry the run's random suffix.
+_NAME_ATTR = {
+    "google_storage_bucket": "name", "google_pubsub_topic": "name", "google_pubsub_subscription": "name",
+    "google_sql_database_instance": "name", "google_service_account": "account_id", "google_compute_network": "name",
+    "google_compute_subnetwork": "name", "google_compute_router": "name", "google_compute_router_nat": "name",
+    "google_compute_firewall": "name", "google_compute_instance": "name", "google_compute_global_address": "name",
+    "google_cloud_run_v2_service": "name", "google_cloud_run_v2_job": "name", "google_cloud_scheduler_job": "name",
+    "google_workflows_workflow": "name", "google_cloud_tasks_queue": "name", "google_secret_manager_secret": "secret_id",
+    "google_bigquery_dataset": "dataset_id", "google_kms_key_ring": "name", "google_dns_managed_zone": "name",
+    "google_artifact_registry_repository": "repository_id", "google_logging_project_sink": "name",
+    "google_container_cluster": "name", "google_redis_instance": "name", "google_vpc_access_connector": "name",
+}
+
+
+def rule_unique_names(resources):
+    out = []
+    for r in resources:
+        key = _NAME_ATTR.get(r.type)
+        if not key:
+            continue
+        v = _clean(attr(r.body, key))
+        if v is None:
+            continue  # no name set: Google or Terraform generates a unique one
+        text = str(v)
+        if "random_id" in text or text.startswith("local."):
+            continue  # a local is assumed to carry the suffix (the config's own locals are not resolved here)
+        out.append(Finding("UNIQUE-NAME", "FAIL", r.addr,
+                           f'{key} is "{text}", which is the same on every deployment and can collide with a leftover or another run.',
+                           f'Add one random_id (byte_length = 2) and set {key} = "<short-name>-${{random_id.suffix.hex}}".'))
+    return out
+
+
 RULES: list[Rule] = [rule_gcp_only, rule_sql_private, rule_sql_peering, rule_open_cidr, rule_public_iam, rule_primitive_roles,
                      rule_sa_key, rule_bucket, rule_hardcoded_secret, rule_run_ingress, rule_cmek, rule_labels,
                      rule_hardcoded_project, rule_gke, rule_vm, rule_external_address, rule_dns_private,
-                     rule_runs_as_own_sa, rule_firestore, rule_literal_iam_targets]
+                     rule_runs_as_own_sa, rule_firestore, rule_literal_iam_targets, rule_unique_names]
 
 
 def review_directory(directory: Path) -> dict:

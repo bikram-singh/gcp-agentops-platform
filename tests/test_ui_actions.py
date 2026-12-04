@@ -301,3 +301,22 @@ def test_a_running_job_can_be_found_again(local):
         assert job["id"] == jid and job["kind"] == "plan" and job["run_id"] == "demo2"
     finally:
         gate.set()
+
+
+def test_timeline_lists_only_this_runs_events_and_runs_show_who_approved(local):
+    c, base = local
+    d = _planned_run(base, "one")
+    _planned_run(base, "two")
+    (d / "APPROVAL.json").write_text(json.dumps({"approved_by": "admin@x.in", "approved_at": "2026-12-04T10:00:00+00:00",
+                                                 "fingerprint": plan_fingerprint(d)}))
+    rows = [{"ts": "2026-12-04T09:00:00+00:00", "event": "designed", "run_id": "one", "actor": "a@x.in", "details": "{}"},
+            {"ts": "2026-12-04T09:30:00+00:00", "event": "designed", "run_id": "two", "actor": "b@x.in", "details": "{}"},
+            {"ts": "2026-12-04T10:05:00+00:00", "event": "applied", "run_id": "one", "actor": "a@x.in",
+             "details": json.dumps({"resources": 13, "secret": "x"})}]
+    (base / "audit.jsonl").write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+    t = c.get("/api/runs/one/timeline", headers=H).json()["events"]
+    assert [e["event"] for e in t] == ["designed", "applied"]
+    assert t[1]["details"] == {"resources": 13}  # only known keys are passed to the page
+    assert c.get("/api/runs/bad id/timeline", headers=H).status_code in (400, 404)
+    mine = {r["run_id"]: r for r in c.get("/api/runs", headers=H).json()["runs"]}
+    assert mine["one"]["approved_by"] == "admin@x.in" and mine["two"]["approved_by"] is None

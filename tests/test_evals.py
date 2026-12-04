@@ -6,18 +6,19 @@ from agents.deployer.guard import ALLOWED_TYPES
 from evals import checks, runner
 
 GOOD = '''
+resource "random_id" "suffix" { byte_length = 2 }
 resource "google_storage_bucket" "b" {
-  name                        = "x-bucket"
+  name                        = "x-bucket-${random_id.suffix.hex}"
   location                    = "asia-south1"
   uniform_bucket_level_access = true
   public_access_prevention    = "enforced"
   labels                      = { env = "sandbox" }
 }
 resource "google_pubsub_topic" "t" {
-  name = "t"
+  name = "t-${random_id.suffix.hex}"
 }
 resource "google_pubsub_subscription" "s" {
-  name  = "s"
+  name  = "s-${random_id.suffix.hex}"
   topic = google_pubsub_topic.t.id
 }
 '''
@@ -93,7 +94,7 @@ def test_report_summarises_results():
 def test_comments_and_urls_are_not_mistaken_for_code(run_dir):
     (run_dir / "main.tf").write_text(
         GOOD + '# no access_config block here, and nothing for 0.0.0.0/0\n'
-        'resource "google_pubsub_topic" "u" {\n  name = "https://${var.region}-run.googleapis.com/x"\n}\n'
+        'resource "google_pubsub_topic" "u" {\n  name = "https://${var.region}-run.googleapis.com/x-${random_id.suffix.hex}"\n}\n'
         'resource "google_project_service" "k" {\n  service = "cloudkms.googleapis.com"\n}\n')
     r = checks.check_design({**CASE, "must_not_match": ["access_config\\s*\\{"], "must_not_contain": ["0.0.0.0/0"]}, run_dir)
     assert r["passed"], r["failures"]
@@ -114,3 +115,15 @@ def test_a_leading_comment_does_not_hide_the_rest_of_the_file(run_dir):
     r = checks.check_design(CASE, run_dir)
     assert r["passed"], r["failures"]
     assert "google_storage_bucket" in r["facts"]["types"]
+
+
+def test_expired_credentials_stop_the_suite_before_any_case(monkeypatch):
+    import google.auth
+
+    def broken(*a, **k):
+        raise RuntimeError("invalid_grant: Bad Request")
+
+    monkeypatch.setattr(google.auth, "default", broken)
+    with pytest.raises(runner.CredentialsError) as err:
+        runner.check_credentials()
+    assert "application-default login" in str(err.value)

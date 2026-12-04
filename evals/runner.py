@@ -71,6 +71,24 @@ def run_case(case: dict, output_root: Path, loop: asyncio.AbstractEventLoop | No
     return {"id": case["id"], **result, "seconds": round(time.time() - started, 1), "usage": used}
 
 
+class CredentialsError(RuntimeError):
+    """Google credentials are missing or expired, so no case could run."""
+
+
+def check_credentials() -> None:
+    """Fail fast, before the first (billed) case, when Application Default Credentials cannot get a token."""
+    try:
+        import google.auth
+        from google.auth.transport.requests import Request
+
+        creds, _ = google.auth.default(scopes=["https://www.googleapis.com/auth/cloud-platform"])
+        creds.refresh(Request())
+    except Exception as exc:  # noqa: BLE001 - any failure here means the suite cannot run
+        raise CredentialsError(
+            f"Google credentials are not usable ({type(exc).__name__}). Locally run: gcloud auth application-default login. "
+            f"In CI check the workload identity settings. Detail: {str(exc)[:160]}") from exc
+
+
 def run_suite(only: list[str] | None = None) -> list[dict]:
     cases = [c for c in load_cases() if not only or c["id"] in only]
     global LAST_ROOT

@@ -47,6 +47,21 @@ def test_guard_looks_up_a_for_each_iam_member_by_its_resource_not_its_key():
     assert any("member must be a service account" in x for x in guard.evaluate_plan(typed, 0, 100))
 
 
+def test_guard_blocks_regions_outside_the_allowlist(monkeypatch):
+    monkeypatch.delenv("AGENTOPS_ALLOWED_REGIONS", raising=False)
+    ok = {"resource_changes": [rc("b", "google_storage_bucket", after={"location": "ASIA-SOUTH1"}),
+                               rc("v", "google_compute_instance", after={"zone": "asia-south1-a"}),
+                               rc("k", "google_kms_key_ring", after={"location": "global"}),
+                               rc("u", "google_cloud_run_v2_service", after={"location": None})]}
+    assert guard.evaluate_plan(ok, 0, 100) == []
+    bad = {"resource_changes": [rc("b", "google_storage_bucket", after={"location": "US"}),
+                                rc("v", "google_compute_instance", after={"zone": "us-central1-a"})]}
+    out = guard.evaluate_plan(bad, 0, 100)
+    assert len(out) == 2 and all("allowed regions (asia-south1, asia-south2)" in x for x in out)
+    monkeypatch.setenv("AGENTOPS_ALLOWED_REGIONS", "")
+    assert guard.evaluate_plan(bad, 0, 100) == []  # an empty setting lifts the limit
+
+
 def test_guard_sql_deletion_protection():
     plan = {"resource_changes": [rc("s", "google_sql_database_instance", after={"deletion_protection": True})]}
     assert any("deletion_protection" in x for x in guard.evaluate_plan(plan, 0, 100))
