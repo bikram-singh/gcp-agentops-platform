@@ -4,6 +4,8 @@ Pure functions (no I/O) so they are easy to test. The plan comes from `terraform
 """
 from __future__ import annotations
 
+import re
+
 ALLOWED_TYPES = {
     # APIs and helpers
     "google_project_service", "random_password", "random_id",
@@ -67,6 +69,7 @@ ALLOWED_DATA_TYPES = {
 
 def _config_refs(plan: dict, address: str, attribute: str) -> list[str]:
     """References used by a resource attribute in the configuration (for values unknown until apply)."""
+    address = re.sub(r"\[[^\]]*\]$", "", address)  # the configuration has no for_each key or count index
     stack = [plan.get("configuration", {}).get("root_module", {})]
     while stack:
         mod = stack.pop()

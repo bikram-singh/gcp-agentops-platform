@@ -34,6 +34,19 @@ def test_guard_iam_rules():
     assert guard.evaluate_plan(unknown, 0, 100) == []
 
 
+def test_guard_looks_up_a_for_each_iam_member_by_its_resource_not_its_key():
+    addr = 'google_project_iam_member.node_roles["roles/logging.logWriter"]'
+    plan = {"resource_changes": [rc(addr, "google_project_iam_member", after={"role": "roles/logging.logWriter"})],
+            "configuration": {"root_module": {"resources": [
+                {"address": "google_project_iam_member.node_roles",
+                 "expressions": {"member": {"references": ["google_service_account.node.email"]}}}]}}}
+    assert guard.evaluate_plan(plan, 0, 100) == []
+    typed = {"resource_changes": plan["resource_changes"],
+             "configuration": {"root_module": {"resources": [
+                 {"address": "google_project_iam_member.node_roles", "expressions": {"member": {"references": []}}}]}}}
+    assert any("member must be a service account" in x for x in guard.evaluate_plan(typed, 0, 100))
+
+
 def test_guard_sql_deletion_protection():
     plan = {"resource_changes": [rc("s", "google_sql_database_instance", after={"deletion_protection": True})]}
     assert any("deletion_protection" in x for x in guard.evaluate_plan(plan, 0, 100))
