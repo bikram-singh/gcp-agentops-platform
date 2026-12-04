@@ -391,9 +391,9 @@ def _save_usage(run_dir: Path, kind: str, u: dict) -> None:
 
 def daily_design_limit() -> int:
     try:
-        return int(os.getenv("AGENTOPS_DAILY_DESIGNS", "20"))
+        return int(os.getenv("AGENTOPS_DAILY_DESIGNS", "100"))
     except ValueError:
-        return 20
+        return 100
 
 
 def designs_today(who: str) -> int:

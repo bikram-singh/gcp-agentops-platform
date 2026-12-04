@@ -135,6 +135,10 @@ resource "google_cloud_run_v2_service" "ui" {
         value = var.ui_allowed_regions
       }
       env {
+        name  = "AGENTOPS_DAILY_DESIGNS"
+        value = tostring(var.ui_daily_designs)
+      }
+      env {
         name  = "AGENTOPS_OUTPUT_DIR"
         value = "/data/output"
       }
@@ -286,4 +290,10 @@ variable "ui_allowed_regions" {
   description = "Regions a sandbox deploy may use, comma separated. The deploy guard blocks any plan outside them. Empty (the default) means any Google Cloud region; set a list such as asia-south1,asia-south2 to restrict."
   type        = string
   default     = ""
+}
+
+variable "ui_daily_designs" {
+  description = "Designs one person may start in 24 hours. Each design calls Gemini, so this limits model spend."
+  type        = number
+  default     = 100
 }
