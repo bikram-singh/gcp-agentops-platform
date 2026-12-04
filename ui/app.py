@@ -959,5 +959,5 @@ def icon() -> Response:
 
 
 @app.get("/", response_class=HTMLResponse)
-def index() -> str:
-    return PAGE
+def index() -> HTMLResponse:
+    return HTMLResponse(PAGE, headers={"Cache-Control": "no-store"})
