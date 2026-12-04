@@ -3,6 +3,7 @@
 Design-only by default on Cloud Run (AGENTOPS_DEPLOY_ENABLED=false). For the full flow (design, plan, approve,
 deploy, teardown) run it on your own machine with AGENTOPS_UI_ACTIONS=true:  uvicorn ui.app:app --host 127.0.0.1
 """
+import re
 import uuid
 from pathlib import Path
 
@@ -64,6 +65,8 @@ PAGE = r"""<!doctype html>
  .hero{background:linear-gradient(135deg,var(--navy),var(--blue) 55%,var(--blue2));color:#fff;padding:1.6rem 1.2rem 1.5rem;box-shadow:0 6px 24px rgba(31,95,207,.25)}
  .hero .in{max-width:1040px;margin:0 auto;display:flex;gap:1rem;align-items:center}
  .logo{width:60px;height:60px;border-radius:16px;background:#fff;display:grid;place-items:center;flex:none;box-shadow:0 4px 14px rgba(0,0,0,.2)}
+ .dg{width:100%;height:auto;display:block;margin:.4rem 0}
+ .dg text{font-family:inherit}
  .logo img{width:44px;height:44px;display:block}
  .hero h1{margin:0;font-size:1.75rem;letter-spacing:-.02em}
  .hero p{margin:.15rem 0 0;color:rgba(255,255,255,.82)}
@@ -441,11 +444,77 @@ function timelineEl(r){
   d.append(el('summary',null,'Run timeline'),body);if(d.open)load();
   return d;
 }
+
+const DGC={edge:['#fdecea','#d9534f'],compute:['#e7f0fe','#4a7de0'],flow:['#fff4dc','#d99a1f'],data:['#e4f5ea','#3d9a5f'],network:['#eceff4','#6b7b93'],identity:['#f1e9fb','#8a5fc9'],ops:['#f4f4dd','#9a9a3a'],other:['#eeeeee','#888888']};
+function svgEl(t,a,txt){const n=document.createElementNS('http://www.w3.org/2000/svg',t);for(const k in (a||{}))n.setAttribute(k,a[k]);if(txt!=null)n.textContent=txt;return n;}
+function drawDiagram(g){
+  const W=760,NW=172,NH=48,GX=18,GY=16,PAD=14,PER=Math.max(1,Math.floor((W-2*PAD+GX)/(NW+GX)));
+  const byL={};for(const L of g.layers)byL[L.id]=g.nodes.filter(n=>n.layer===L.id);
+  const nb={};for(const n of g.nodes)nb[n.id]=[];for(const e of g.edges){if(nb[e.from]&&nb[e.to]){nb[e.from].push(e.to);nb[e.to].push(e.from);}}
+  const rank={};const setRank=()=>{for(const id in byL)byL[id].forEach((n,i)=>{rank[n.id]=(i+.5)/byL[id].length;});};setRank();
+  for(let pass=0;pass<4;pass++){for(const id in byL){const bc=n=>{const m=nb[n.id].filter(o=>o!==n.id);return m.length?m.reduce((s,o)=>s+(rank[o]||.5),0)/m.length:rank[n.id];};
+    byL[id].sort((a,b)=>bc(a)-bc(b));}setRank();}
+  let y=8;const pos={};const bands=[];
+  for(const L of g.layers){
+    const ns=byL[L.id];if(!ns||!ns.length)continue;
+    const rows=Math.ceil(ns.length/PER),top=y,h=26+rows*(NH+GY)+4;
+    ns.forEach((n,i)=>{const r=Math.floor(i/PER),inRow=Math.min(PER,ns.length-r*PER),c=i%PER,rowW=inRow*NW+(inRow-1)*GX;
+      pos[n.id]={x:(W-rowW)/2+c*(NW+GX),y:top+26+r*(NH+GY),n};});
+    bands.push({L,top,h});y+=h+10;
+  }
+  const portN={};for(const e of g.edges){if(!pos[e.from]||!pos[e.to])continue;const down=pos[e.from].y<pos[e.to].y;
+    (portN[e.from+(down?'|b':'|t')]=portN[e.from+(down?'|b':'|t')]||[]).push(e);(portN[e.to+(down?'|t':'|b')]=portN[e.to+(down?'|t':'|b')]||[]).push(e);}
+  const portX=(id,side,e)=>{const l=portN[id+'|'+side]||[e],k=Math.max(0,l.indexOf(e)),p=pos[id];return p.x+NW*(k+1)/(l.length+1);};
+  const svg=svgEl('svg',{viewBox:'0 0 '+W+' '+y,class:'dg',role:'img','aria-label':'Architecture diagram'});
+  const defs=svgEl('defs');const mk=svgEl('marker',{id:'dgarrow',viewBox:'0 0 10 10',refX:'9',refY:'5',markerWidth:'7',markerHeight:'7',orient:'auto-start-reverse'});
+  mk.append(svgEl('path',{d:'M0,0 L10,5 L0,10 z',fill:'#8a94a6'}));defs.append(mk);svg.append(defs);
+  for(const b of bands){const c=DGC[b.L.id]||DGC.other;
+    svg.append(svgEl('rect',{x:4,y:b.top,width:W-8,height:b.h,rx:10,fill:c[0],opacity:'.45'}));
+    svg.append(svgEl('text',{x:16,y:b.top+17,'font-size':'11','font-weight':'700',fill:c[1]},b.L.label.toUpperCase()));}
+  for(const e of g.edges){const a=pos[e.from],b=pos[e.to];if(!a||!b)continue;
+    let d;
+    if(Math.abs(a.y-b.y)<2){const left=a.x<b.x;const x1=left?a.x+NW:a.x,x2=left?b.x:b.x+NW,cy=a.y+NH/2;d='M'+x1+','+cy+' L'+x2+','+cy;}
+    else{const down=a.y<b.y;const y1=down?a.y+NH:a.y,y2=down?b.y:b.y+NH,m=(y1+y2)/2,ax=portX(e.from,down?'b':'t',e),bx=portX(e.to,down?'t':'b',e);d='M'+ax+','+y1+' C'+ax+','+m+' '+bx+','+m+' '+bx+','+y2;}
+    svg.append(svgEl('path',{d,fill:'none',stroke:'#8a94a6','stroke-width':'1.3',opacity:'.6','marker-end':'url(#dgarrow)','data-f':e.from,'data-t':e.to,class:'dge'}));}
+  for(const id in pos){const p=pos[id],n=p.n,c=DGC[n.layer]||DGC.other;
+    const gx=svgEl('g');gx.append(svgEl('title',null,n.kind+' '+n.name));
+    gx.append(svgEl('rect',{x:p.x,y:p.y,width:NW,height:NH,rx:8,fill:'#fff',stroke:c[1],'stroke-width':'1.5'}));
+    gx.append(svgEl('rect',{x:p.x,y:p.y,width:5,height:NH,rx:2,fill:c[1]}));
+    const tx=n.icon?p.x+46:p.x+14,max=n.icon?17:21;
+    if(n.icon)gx.append(svgEl('image',{href:'/assets/icons/'+n.icon+'.svg',x:p.x+12,y:p.y+(NH-26)/2,width:26,height:26}));
+    const nm=n.name.length>max?n.name.slice(0,max-1)+'\u2026':n.name;
+    gx.append(svgEl('text',{x:tx,y:p.y+20,'font-size':'12','font-weight':'700',fill:'#1b2a41'},nm));
+    gx.append(svgEl('text',{x:tx,y:p.y+36,'font-size':'10.5',fill:'#5b6b82'},n.kind));
+    gx.style.cursor='default';
+    gx.onmouseenter=()=>{svg.querySelectorAll('.dge').forEach(q=>{const on=q.getAttribute('data-f')===id||q.getAttribute('data-t')===id;q.setAttribute('opacity',on?'1':'.07');q.setAttribute('stroke-width',on?'2':'1.3');q.setAttribute('stroke',on?'#2a5bd7':'#8a94a6');});};
+    gx.onmouseleave=()=>{svg.querySelectorAll('.dge').forEach(q=>{q.setAttribute('opacity','.6');q.setAttribute('stroke-width','1.3');q.setAttribute('stroke','#8a94a6');});};
+    svg.append(gx);}
+  return svg;
+}
+function diagramEl(r){
+  const d=document.createElement('details');d.className='det';d.open=S.dgOpen!==false;
+  const key=r.run_id+'|'+r.status;const body=el('div');
+  const fill=()=>{body.textContent='';const g=(S.dg&&S.dg.key===key)?S.dg.data:null;
+    if(!g){body.append(el('p','note','Loading...'));return;}
+    if(!g.nodes.length){body.append(el('p','note','No resources to draw yet.'));return;}
+    body.append(drawDiagram(g));
+    const h=g.hidden||{};const bits=[];if(h.apis_and_helpers)bits.push(h.apis_and_helpers+' API and helper resources');if(h.iam_bindings)bits.push(h.iam_bindings+' IAM role bindings');
+    body.append(el('p','note',(g.edges.length?'Arrows point from a resource to what it depends on. Hover a box to follow its connections. ':'')+(bits.length?'Not drawn: '+bits.join(', ')+'.':'')));};
+  const load=async()=>{
+    if(S.dg&&S.dg.key===key){fill();return;}
+    fill();
+    try{const x=await fetch('/api/runs/'+r.run_id+'/diagram',{headers:H});const j=await x.json();S.dg={key,data:x.ok?j:{nodes:[],layers:[],edges:[]}};}
+    catch(e){S.dg={key,data:{nodes:[],layers:[],edges:[]}};}
+    if(d.open)fill();};
+  d.ontoggle=()=>{S.dgOpen=d.open;if(d.open)load();};
+  d.append(el('summary',null,'Architecture diagram'),body);if(d.open)load();
+  return d;
+}
 function panel(){
   panelInner();
   const box=$('work'),r=S.run,v=view();
   if(r&&['designed','blocked','planned','approved','applied','partial','destroyed'].includes(r.status)&&!jobRunning()&&S.tab===tabOf(v)){
-    box.append(timelineEl(r));
+    box.append(diagramEl(r),timelineEl(r));
   }
 }
 function panelInner(){
@@ -772,6 +841,16 @@ async function del2(id,confirm){
 
 
 _ICON = Path(__file__).parent / "assets" / "gcp-cloud.png"
+_ICONS = Path(__file__).parent / "assets" / "icons"
+
+
+@app.get("/assets/icons/{name}.svg")
+def service_icon(name: str) -> Response:
+    """Google Cloud service icons used by the architecture diagram. Only plain file names from the icons folder."""
+    f = _ICONS / f"{name}.svg"
+    if not re.fullmatch(r"[A-Za-z0-9-]+", name) or not f.is_file():
+        return Response(status_code=404)
+    return Response(content=f.read_bytes(), media_type="image/svg+xml", headers={"Cache-Control": "public, max-age=86400"})
 
 
 @app.get("/assets/gcp-cloud.png")

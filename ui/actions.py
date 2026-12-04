@@ -299,6 +299,15 @@ def tested(request: Request) -> dict:
     return {"requests": tested_requests()}
 
 
+@router.get("/api/runs/{run_id}/diagram")
+def run_diagram(run_id: str, request: Request) -> dict:
+    """The architecture of one run as a graph (nodes by layer, edges where one resource references another)."""
+    _guard(request)
+    from agents.common.diagram import build_graph
+
+    return build_graph(_run_dir(run_id))
+
+
 @router.get("/api/runs/{run_id}/timeline")
 def run_timeline(run_id: str, request: Request) -> dict:
     """What happened to one run, oldest first, from the audit trail (who did each step and when)."""
