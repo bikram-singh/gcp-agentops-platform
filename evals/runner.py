@@ -105,7 +105,9 @@ def summary(results: list[dict]) -> dict:
             "passed": sum(1 for r in results if r["passed"]), "total": len(results),
             "usd": round(sum((r.get("usage") or {}).get("usd", 0) for r in results), 2),
             "tokens": sum((r.get("usage") or {}).get("total_tokens", 0) for r in results),
-            "cases": [{"id": r["id"], "passed": r["passed"]} for r in results],
+            "cases": [{"id": r["id"], "passed": r["passed"], "cost": (r.get("facts") or {}).get("cost_high"),
+                       "tokens": (r.get("usage") or {}).get("total_tokens"), "seconds": r.get("seconds"),
+                       "problems": "; ".join(r.get("failures") or [])[:300]} for r in results],
             "sha": (os.getenv("GITHUB_SHA") or "")[:7],
             "run_url": f"{server}/{repo}/actions/runs/{run}" if server and repo and run else ""}
 
