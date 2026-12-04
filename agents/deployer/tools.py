@@ -75,7 +75,7 @@ def live_cap_reason(run_id: str) -> str | None:
     return None
 
 
-def run_tf(args: list[str], cwd: Path, timeout: int = 900) -> subprocess.CompletedProcess:
+def _run_tf_once(args: list[str], cwd: Path, timeout: int = 900) -> subprocess.CompletedProcess:
     env = {**os.environ, "TF_IN_AUTOMATION": "1", "TF_INPUT": "0", **hosting.tf_env(cwd)}
     # Never let the platform project (from .env / gcloud) leak in as the provider's default project.
     sandbox = sandbox_project()
@@ -92,6 +92,41 @@ def run_tf(args: list[str], cwd: Path, timeout: int = 900) -> subprocess.Complet
         if init.returncode != 0:
             return init
     return hosting.run_terraform(args, cwd, env, timeout)
+
+
+STALE_LOCK_MINUTES = 45  # longer than the longest apply or destroy (30 minutes), so a lock this old is a leftover
+_LOCK_ID = re.compile(r"^\s*ID:\s+(\d+)\s*$", re.M)
+_LOCK_AT = re.compile(r"^\s*Created:\s+(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})", re.M)
+
+
+def stale_lock_id(output: str, now: datetime | None = None) -> str | None:
+    """The id of a Terraform state lock that was left behind by a job that died, or None if the lock is recent or unreadable."""
+    if "Error acquiring the state lock" not in output:
+        return None
+    lid, at = _LOCK_ID.search(output), _LOCK_AT.search(output)
+    if not lid or not at:
+        return None
+    try:
+        created = datetime.strptime(at.group(1), "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)
+    except ValueError:
+        return None
+    age = (now or datetime.now(timezone.utc)) - created
+    return lid.group(1) if age.total_seconds() > STALE_LOCK_MINUTES * 60 else None
+
+
+def run_tf(args: list[str], cwd: Path, timeout: int = 900) -> subprocess.CompletedProcess:
+    """Run Terraform. Only one job runs at a time in this app, so a state lock older than STALE_LOCK_MINUTES was left by a job that
+    died (a restart, a crash). It is released and the command is retried once, and the release is audited."""
+    res = _run_tf_once(args, cwd, timeout)
+    if res.returncode != 0 and args and args[0] in ("plan", "apply", "destroy", "import", "refresh"):
+        lock_id = stale_lock_id(res.stdout + res.stderr)
+        if lock_id:
+            env = {**os.environ, "TF_IN_AUTOMATION": "1", **hosting.tf_env(cwd)}
+            un = hosting.run_terraform(["force-unlock", "-force", lock_id], cwd, env, 120)
+            audit.record("state_lock_released", cwd.name, lock_id=lock_id, ok=un.returncode == 0)
+            if un.returncode == 0:
+                return _run_tf_once(args, cwd, timeout)
+    return res
 
 
 def _tail(cp: subprocess.CompletedProcess, n: int = 3000) -> str:

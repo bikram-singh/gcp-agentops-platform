@@ -78,3 +78,49 @@ def test_scan_without_sandbox_project_says_unavailable(tmp_path, monkeypatch):
     monkeypatch.setattr(orphans.audit.config, "OUTPUT_DIR", str(tmp_path))
     monkeypatch.delenv("AGENTOPS_SANDBOX_PROJECT", raising=False)
     assert orphans.scan()["status"] == "unavailable"
+
+
+LOCKED = """
+Error: Error acquiring the state lock
+
+Lock Info:
+  ID:        1796394242948861
+  Path:      gs://b/tfstate/x/default.tflock
+  Operation: OperationTypeApply
+  Created:   2026-12-04 14:24:02.886891827 +0000 UTC
+"""
+
+
+def test_stale_lock_is_recognised_only_when_old():
+    from agents.deployer.tools import stale_lock_id
+
+    old = datetime(2026, 12, 4, 16, 10, tzinfo=timezone.utc)
+    recent = datetime(2026, 12, 4, 14, 40, tzinfo=timezone.utc)
+    assert stale_lock_id(LOCKED, old) == "1796394242948861"
+    assert stale_lock_id(LOCKED, recent) is None
+    assert stale_lock_id("some other error", old) is None
+
+
+def test_run_tf_releases_a_stale_lock_and_retries_once(tmp_path, monkeypatch):
+    import subprocess
+
+    from agents.deployer import tools
+
+    calls = []
+
+    def once(args, cwd, timeout=900):
+        calls.append(args[0])
+        if calls.count("destroy") == 1:
+            return subprocess.CompletedProcess(args, 1, "", LOCKED)
+        return subprocess.CompletedProcess(args, 0, "done", "")
+
+    def tf(args, cwd, env, timeout):
+        calls.append(args[0])
+        assert args == ["force-unlock", "-force", "1796394242948861"]
+        return subprocess.CompletedProcess(args, 0, "", "")
+
+    monkeypatch.setattr(tools, "_run_tf_once", once)
+    monkeypatch.setattr(tools.hosting, "run_terraform", tf)
+    monkeypatch.setattr(tools.audit.config, "OUTPUT_DIR", str(tmp_path))
+    res = tools.run_tf(["destroy"], tmp_path)
+    assert res.returncode == 0 and calls == ["destroy", "force-unlock", "destroy"]
