@@ -11,6 +11,7 @@ cases:
     request: A private Cloud Storage bucket for uploads and a Pub/Sub topic with a dead-letter topic in asia-south1. Use Google-managed encryption, do not create any KMS keys.
     must_have_types: [google_storage_bucket, google_pubsub_topic, google_pubsub_subscription]
     must_not_have_types: [google_kms_crypto_key]
+    must_contain: [random_id]   # unique names, so a later or parallel run never collides
     must_not_contain: [allUsers, allAuthenticatedUsers]
     must_match: ['public_access_prevention\s*=\s*"enforced"', 'uniform_bucket_level_access\s*=\s*true']
     max_cost: 60
