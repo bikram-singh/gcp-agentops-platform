@@ -310,6 +310,7 @@ def apply_plan(run_id: str) -> dict:
         audit.record("apply_retry", run_id, project=summary["project"], attempt=retries)
         result = run_tf(["apply", "-input=false", "-no-color", "tfplan"], run_dir, timeout=1800)
     adopted: list[str] = []
+    adopt_problem = None
     if result.returncode != 0:
         adopted = _adopt_existing(run_dir, summary, result.stdout + result.stderr)
         if adopted:
@@ -317,6 +318,9 @@ def apply_plan(run_id: str) -> dict:
             if not problem:
                 replanned = again
                 result = run_tf(["apply", "-input=false", "-no-color", "tfplan"], run_dir, timeout=1800)
+            else:
+                adopt_problem = problem
+                audit.record("adopt_blocked", run_id, project=summary["project"], reason=problem[:300])
     if result.returncode != 0:
         audit.record("apply_failed", run_id, project=summary["project"])
         _mark_partial(run_dir, run_id, "apply failed")
@@ -330,6 +334,10 @@ def apply_plan(run_id: str) -> dict:
         if "cannot modify allocated ranges" in low:
             resp["hint"] = ("Google still holds a private-services connection from an earlier VPC with the same name. "
                             "Delete this run, then design again: the new design uses a unique VPC name.")
+        elif adopt_problem:
+            resp["hint"] = ("A resource with this name was left in the sandbox by an earlier run. The platform imported it, but "
+                            "it differs from this design, so adopting it would change more than you approved: " + adopt_problem
+                            + " Delete this run, then design again; new designs use unique names.")
         elif "alreadyexists" in low or "already exists" in low:
             resp["hint"] = ("A resource with this name already exists outside this run's state (Cloud KMS key rings "
                             "can never be deleted). Design again so the names are unique, or import the resource.")

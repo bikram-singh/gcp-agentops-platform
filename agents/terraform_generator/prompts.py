@@ -31,6 +31,11 @@ Rules:
   fixed VPC name fails the next time with "Cannot modify allocated ranges in CreateConnection". Whenever a design uses
   google_service_networking_connection (Cloud SQL private IP, Memorystore, and similar), add a random_id (byte_length = 2)
   and append its hex to the VPC name and the reserved range name, for example name = "vpc-sql-${random_id.suffix.hex}".
+- Names of these resources must be unique on every deployment, because earlier test runs, deleted Cloud SQL instances (a
+  name is blocked for about a week) and leftovers can hold the same name: google_storage_bucket, google_pubsub_topic,
+  google_pubsub_subscription, google_sql_database_instance. Add one random_id (byte_length = 2) per configuration and append
+  its hex to each of those names, for example name = "uploads-topic-${random_id.suffix.hex}". Keep names short (a bucket name
+  is at most 63 characters). Reference these resources by attribute everywhere else, never by a typed name.
 - If write_terraform_files says the run_id was already deployed, call it again with the new run_id it suggests and use that
   run_id everywhere after.
 - GCP resources only. Providers: only hashicorp/google (and hashicorp/random if needed).
