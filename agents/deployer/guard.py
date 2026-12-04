@@ -49,7 +49,7 @@ ALLOWED_TYPES = {
     "google_certificate_manager_certificate_map", "google_certificate_manager_certificate_map_entry",
     # Spanner, Cloud Functions (2nd gen), Filestore
     "google_spanner_instance", "google_spanner_database", "google_spanner_database_iam_member",
-    "google_spanner_instance_iam_member",
+    "google_spanner_instance_iam_member", "google_project_service_identity",
     "google_cloudfunctions2_function", "google_cloudfunctions2_function_iam_member", "google_storage_bucket_object",
     "google_filestore_instance",
     # HA VPN between two VPCs

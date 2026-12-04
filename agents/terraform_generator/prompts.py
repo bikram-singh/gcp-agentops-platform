@@ -62,7 +62,13 @@ Rules:
   2147483647 with action "allow" and match { versioned_expr = "SRC_IPS_V1" config { src_ip_ranges = ["*"] } }. Enable compute and run.
 - Cloud Spanner: google_spanner_instance with config = "regional-<region>", display_name, processing_units = 100, and a
   google_spanner_database with deletion_protection = false and its instance set by attribute. Grant roles to a service account with
-  google_spanner_database_iam_member (instance, database and member set by attribute, role roles/spanner.databaseUser). Enable spanner.googleapis.com.
+  google_spanner_database_iam_member (instance, database and member set by attribute, role roles/spanner.databaseUser). Enable spanner.googleapis.com. The instance display_name must be 4 to 30 characters (for example "Spanner demo"), the database name 2 to 30
+  characters including the suffix, and the instance name 2 to 64. With CMEK (the database has an encryption_config block that sets kms_key_name) the Spanner service
+  agent does not exist until it is created: add provider "google-beta" { project = var.project_id  region = var.region } and
+  the resource google_project_service_identity (provider = google-beta, service = "spanner.googleapis.com"), grant
+  roles/cloudkms.cryptoKeyEncrypterDecrypter on the key to member = "serviceAccount:${google_project_service_identity.spanner.email}" with
+  google_kms_crypto_key_iam_member, and make the database depend_on that grant. Declare google-beta (source hashicorp/google-beta, "~> 6.0") in
+  required_providers. The key ring and key must be in the instance's region and the key ring name carries the random suffix.
 - Cloud Functions 2nd gen (google_cloudfunctions2_function): the source zip is built with the one allowed archive lookup,
   data "archive_file" with type = "zip", output_path = "${path.module}/function-source.zip" and an inline source { content = "..."
   filename = "main.py" } block plus a second one for requirements.txt containing functions-framework (never source_dir or source_file; main.py imports functions_framework and decorates the handler with @functions_framework.http), uploaded by a google_storage_bucket_object into a new bucket
@@ -91,7 +97,7 @@ Rules:
   A managed certificate stays PROVISIONING until the DNS record shown by the authorization exists; say so in README.md.
 - If write_terraform_files says the run_id was already deployed, call it again with the new run_id it suggests and use that
   run_id everywhere after.
-- GCP resources only. Providers: only hashicorp/google (and hashicorp/random, or hashicorp/archive for a Cloud Function, if needed).
+- GCP resources only. Providers: only hashicorp/google (and hashicorp/random, hashicorp/archive for a Cloud Function, or hashicorp/google-beta only for google_project_service_identity, if needed).
 - On every google_service_networking_connection set deletion_policy = "ABANDON" so destroying the stack does not fail
   while Cloud SQL's producer network is still being cleaned up.
 - Never use provisioner blocks, module blocks, null_resource, local_file or data "external".

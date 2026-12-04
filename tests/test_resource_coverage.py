@@ -440,3 +440,55 @@ def test_new_service_regions_pass_the_region_check():
         rc("b", "google_compute_backend_service", {}),
     ]}
     assert guard.evaluate_plan(plan, 10, 500, regions=("asia-south1",)) == []
+
+
+def test_spanner_display_name_and_database_name_limits(tmp_path):
+    tf = '''
+resource "google_spanner_instance" "i" {
+  name = "inst-${random_id.suffix.hex}"
+  display_name = "Regional Asia-South1 Spanner Instance"
+}
+resource "google_spanner_database" "d" {
+  name = "a-very-long-database-name-for-spanner-${random_id.suffix.hex}"
+  deletion_protection = false
+}
+resource "google_service_account" "s" {
+  account_id = "sa-a-very-long-service-account-name-${random_id.suffix.hex}"
+}
+'''
+    r = review(tmp_path, tf)
+    bad = [f["resource"] for f in r["findings"] if f["rule"] == "NAME-LENGTH"]
+    assert sorted(bad) == ["google_service_account.s", "google_spanner_database.d", "google_spanner_instance.i"]
+
+
+def test_short_names_pass_the_length_rule(tmp_path):
+    tf = '''
+resource "google_spanner_instance" "i" {
+  name = "inst-${random_id.suffix.hex}"
+  display_name = "Spanner demo"
+}
+resource "google_spanner_database" "d" {
+  name = "db-${random_id.suffix.hex}"
+  deletion_protection = false
+}
+'''
+    assert "NAME-LENGTH" not in ids(review(tmp_path, tf))
+
+
+def test_spanner_cmek_needs_the_service_agent(tmp_path):
+    base = '''
+resource "google_spanner_database" "d" {
+  name = "db-${random_id.suffix.hex}"
+  deletion_protection = false
+  encryption_config {
+    kms_key_name = "k"
+  }
+}
+'''
+    assert "SPANNER-CMEK-AGENT" in ids(review(tmp_path, base), "FAIL")
+    ok = base + 'resource "google_project_service_identity" "spanner" {\n service = "spanner.googleapis.com"\n}\n'
+    assert "SPANNER-CMEK-AGENT" not in ids(review(tmp_path, ok))
+
+
+def test_service_identity_is_allowed():
+    assert "google_project_service_identity" in guard.ALLOWED_TYPES

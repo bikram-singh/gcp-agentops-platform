@@ -389,8 +389,42 @@ def rule_load_balancer(resources):
     return out
 
 
+def _est_len(value) -> int:
+    """Length of a name once Terraform fills it in: a random_id hex is 4 characters, any other reference is guessed at 12."""
+    text = str(_clean(value))
+    text = re.sub(r"\$\{\s*random_id\.[a-z0-9_]+\.hex\s*\}", "xxxx", text)
+    return len(re.sub(r"\$\{[^}]*\}", "x" * 12, text))
+
+
+def rule_name_limits(resources):
+    """Google rejects a name outside its length range only at apply time, after other resources were already created."""
+    limits = [("google_spanner_instance", "display_name", 4, 30), ("google_spanner_instance", "name", 2, 64),
+              ("google_spanner_database", "name", 2, 30), ("google_service_account", "account_id", 6, 30),
+              ("google_filestore_instance", "name", 1, 63), ("google_cloudfunctions2_function", "name", 1, 63),
+              ("google_compute_vpn_tunnel", "name", 1, 63), ("google_compute_backend_service", "name", 1, 63),
+              ("google_compute_global_forwarding_rule", "name", 1, 63), ("google_certificate_manager_certificate", "name", 1, 63)]
+    out = []
+    for rtype, key, lo, hi in limits:
+        for r in _of(resources, rtype):
+            v = attr(r.body, key)
+            if v is None:
+                continue
+            n = _est_len(v)
+            if n < lo or n > hi:
+                out.append(Finding("NAME-LENGTH", "FAIL", r.addr, f"{key} is about {n} characters, but Google allows {lo} to {hi}.",
+                                   f"Shorten {key} to at most {hi} characters (the random suffix adds 5)."))
+    return out
+
+
 def rule_spanner(resources):
     out = []
+    if any(blocks(r.body, "encryption_config") for r in _of(resources, "google_spanner_database")) \
+            and not _of(resources, "google_project_service_identity"):
+        r = next(r for r in _of(resources, "google_spanner_database") if blocks(r.body, "encryption_config"))
+        out.append(Finding("SPANNER-CMEK-AGENT", "FAIL", r.addr,
+                           "The Spanner service agent does not exist until it is created, so granting it the key fails at deploy.",
+                           'Add google_project_service_identity (provider = google-beta, service = "spanner.googleapis.com") and grant '
+                           "roles/cloudkms.cryptoKeyEncrypterDecrypter to serviceAccount:${...email} before the database."))
     for r in _of(resources, "google_spanner_database"):
         if str(attr(r.body, "deletion_protection", "true")).lower() != "false":
             out.append(Finding("SPANNER-DESTROY", "FAIL", r.addr, "deletion_protection is on (the provider default), so teardown fails.",
@@ -557,7 +591,7 @@ RULES: list[Rule] = [rule_gcp_only, rule_sql_private, rule_sql_peering, rule_ope
                      rule_sa_key, rule_bucket, rule_hardcoded_secret, rule_run_ingress, rule_cmek, rule_labels,
                      rule_hardcoded_project, rule_gke, rule_vm, rule_redis, rule_external_address, rule_dns_private,
                      rule_runs_as_own_sa, rule_firestore, rule_literal_iam_targets, rule_load_balancer, rule_spanner,
-                     rule_function, rule_vpn, rule_filestore, rule_gke_pool]
+                     rule_function, rule_vpn, rule_filestore, rule_gke_pool, rule_name_limits]
 
 
 def quick_findings(directory: Path) -> list[dict]:

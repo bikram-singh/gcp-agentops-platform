@@ -31,6 +31,7 @@ free_types:
   - google_cloudfunctions2_function_iam_member
   - google_spanner_database_iam_member
   - google_spanner_instance_iam_member
+  - google_project_service_identity
   - google_storage_bucket_object
   - google_compute_ha_vpn_gateway
   - google_compute_router_interface
