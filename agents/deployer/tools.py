@@ -29,9 +29,9 @@ def sandbox_project() -> str:
 
 def max_monthly_usd() -> float:
     try:
-        return float(os.getenv("AGENTOPS_MAX_MONTHLY_USD", "100"))
+        return float(os.getenv("AGENTOPS_MAX_MONTHLY_USD", "275"))
     except ValueError:
-        return 100.0
+        return 275.0
 
 
 def max_live_runs() -> int:

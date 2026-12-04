@@ -29,5 +29,5 @@ and add a test. A test fails if an allowed type has no price entry.
 - **KMS key rings** can never be deleted in GCP, so the generator adds a random suffix to every key ring name.
 
 ## Cost cap
-The default cap is USD 100 a month (`AGENTOPS_MAX_MONTHLY_USD`). GKE Autopilot fits under it. A standard GKE cluster with node
+The default cap is USD 275 a month (`AGENTOPS_MAX_MONTHLY_USD`). GKE Autopilot fits under it. A standard GKE cluster with node
 pools can exceed it, and the guard then refuses the plan until you raise the cap.

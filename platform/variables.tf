@@ -36,7 +36,7 @@ variable "ui_domain" {
 variable "ui_image" {
   description = "Container image of the UI (build and push it first)."
   type        = string
-  default     = "asia-south1-docker.pkg.dev/gcp-agentops-platform/agentops/ui:v30"
+  default     = "asia-south1-docker.pkg.dev/gcp-agentops-platform/agentops/ui:v31"
 }
 
 variable "ui_allowed_users" {
@@ -48,7 +48,7 @@ variable "ui_allowed_users" {
 variable "ui_max_monthly_usd" {
   description = "Cost cap the deploy guard enforces for hosted runs."
   type        = number
-  default     = 100
+  default     = 275
 }
 
 variable "ui_cpu" {
@@ -60,3 +60,4 @@ variable "ui_memory" {
   type    = string
   default = "2Gi"
 }
+

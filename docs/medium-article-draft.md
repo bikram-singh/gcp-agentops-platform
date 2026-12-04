@@ -40,7 +40,7 @@ outcomes, not intentions.** A "healthy" report from an agent is a claim, and cla
 
 ## A real Cloud SQL deployment
 With the guards in place I ran *"A private Cloud SQL Postgres instance with a VPC in asia-south1."* It passed review on the first try and produced
-a 13-resource plan within a USD 100 cap. I approved it, the Deployer applied it, and `gcloud sql instances list` showed one PostgreSQL 15 instance
+a 13-resource plan within a USD 275 cap. I approved it, the Deployer applied it, and `gcloud sql instances list` showed one PostgreSQL 15 instance
 with **no public address** and a private IP only. [IMG: gcloud output]
 
 Teardown surfaced a problem you only meet on real GCP. The instance deleted fine, but removing the VPC peering failed with *"Producer services are
