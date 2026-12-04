@@ -176,7 +176,7 @@ NEW_TYPES = {
     "google_compute_region_network_endpoint_group", "google_compute_backend_service", "google_compute_url_map",
     "google_compute_target_http_proxy", "google_compute_target_https_proxy", "google_compute_global_forwarding_rule",
     "google_certificate_manager_certificate", "google_spanner_instance", "google_spanner_database",
-    "google_cloudfunctions2_function", "google_filestore_instance", "google_compute_ha_vpn_gateway",
+    "google_cloudfunctions2_function", "google_filestore_instance", "google_compute_ha_vpn_gateway", "google_spanner_database_iam_member",
     "google_compute_vpn_tunnel", "google_compute_router_peer",
 }
 
@@ -357,3 +357,86 @@ resource "google_container_node_pool" "np" {
     assert bad == []
     warn = ids(r, "WARN")
     assert not ({"LB-ARMOR", "ARMOR-DEFAULT", "ARMOR-WAF", "GKE-POOL-MGMT", "GKE-POOL-METADATA", "GKE-POOL-SIZE"} & warn)
+
+
+# ---- guard against "type not on the allowlist" surprises for every service the platform advertises ----
+# Each service lists the Terraform types a model may reasonably write for it, including the helper and IAM resources around it.
+SERVICE_TYPES = {
+    "load balancer + Cloud Armor": [
+        "google_compute_global_address", "google_compute_region_network_endpoint_group", "google_compute_backend_service",
+        "google_compute_url_map", "google_compute_target_http_proxy", "google_compute_target_https_proxy",
+        "google_compute_global_forwarding_rule", "google_compute_managed_ssl_certificate", "google_compute_health_check",
+        "google_compute_security_policy", "google_compute_security_policy_rule", "google_compute_ssl_policy",
+        "google_cloud_run_v2_service", "google_cloud_run_v2_service_iam_member", "google_cloud_run_service_iam_member",
+        "google_service_account", "google_project_service"],
+    "Certificate Manager": [
+        "google_certificate_manager_dns_authorization", "google_certificate_manager_certificate",
+        "google_certificate_manager_certificate_map", "google_certificate_manager_certificate_map_entry",
+        "google_dns_managed_zone", "google_dns_record_set"],
+    "Cloud Spanner": [
+        "google_spanner_instance", "google_spanner_database", "google_spanner_database_iam_member",
+        "google_spanner_instance_iam_member", "google_service_account", "google_project_iam_member"],
+    "Cloud Functions gen2": [
+        "google_cloudfunctions2_function", "google_cloudfunctions2_function_iam_member", "google_storage_bucket",
+        "google_storage_bucket_object", "google_storage_bucket_iam_member", "google_service_account",
+        "google_project_iam_member", "google_cloud_run_service_iam_member", "google_pubsub_topic", "google_eventarc_trigger",
+        "google_artifact_registry_repository"],
+    "HA VPN": [
+        "google_compute_network", "google_compute_subnetwork", "google_compute_router", "google_compute_ha_vpn_gateway",
+        "google_compute_vpn_tunnel", "google_compute_router_interface", "google_compute_router_peer",
+        "google_compute_firewall", "google_compute_route", "random_password"],
+    "GKE Standard": [
+        "google_container_cluster", "google_container_node_pool", "google_compute_network", "google_compute_subnetwork",
+        "google_service_account", "google_project_iam_member", "google_compute_router", "google_compute_router_nat"],
+    "Filestore": [
+        "google_filestore_instance", "google_compute_network", "google_compute_global_address",
+        "google_service_networking_connection", "google_compute_instance"],
+}
+SERVICE_APIS = ("certificatemanager", "spanner", "file", "cloudfunctions", "cloudbuild", "artifactregistry", "run", "eventarc",
+                "compute", "container", "servicenetworking", "storage", "iam", "pubsub", "dns", "networkservices", "networksecurity")
+
+
+def test_every_type_a_service_may_need_is_allowed_and_priced():
+    data = yaml.safe_load(open(ASSUMPTIONS, encoding="utf-8"))
+    known = set(data["resources"]) | set(data["free_types"])
+    for service, types in SERVICE_TYPES.items():
+        missing = [t for t in types if t not in guard.ALLOWED_TYPES]
+        unpriced = [t for t in types if t not in known]
+        assert not missing, f"{service}: not on the allowlist: {missing}"
+        assert not unpriced, f"{service}: no price entry: {unpriced}"
+
+
+def test_apis_for_the_new_services_are_allowed():
+    for name in SERVICE_APIS:
+        assert f"{name}.googleapis.com" in guard.ALLOWED_APIS, name
+
+
+def test_every_type_named_in_the_prompts_is_deployable():
+    """If a prompt tells the model to use a type, the guard must accept it, or the run is blocked after the model complied."""
+    import re
+
+    from agents.architect.prompts import ARCHITECT_INSTRUCTION
+    from agents.terraform_generator.prompts import GENERATOR_INSTRUCTION
+
+    named = set(re.findall(r"\bgoogle_[a-z0-9_]+\b", GENERATOR_INSTRUCTION + ARCHITECT_INSTRUCTION))
+    assert sorted(named - guard.ALLOWED_TYPES - guard.ALLOWED_DATA_TYPES) == []
+
+
+def test_every_eval_case_type_is_deployable():
+    cases = yaml.safe_load(open(Path(__file__).resolve().parents[1] / "evals" / "cases.yaml", encoding="utf-8"))
+    cases = cases["cases"] if isinstance(cases, dict) else cases
+    wanted = {t for c in cases for t in c.get("must_have_types", [])}
+    assert sorted(wanted - guard.ALLOWED_TYPES) == []
+
+
+def test_new_service_regions_pass_the_region_check():
+    plan = {"resource_changes": [
+        rc("n", "google_compute_region_network_endpoint_group", {"region": "asia-south1"}),
+        rc("c", "google_certificate_manager_certificate", {"location": "global"}),
+        rc("f", "google_filestore_instance", {"location": "asia-south1-a"}),
+        rc("s", "google_spanner_instance", {"config": "regional-asia-south1"}),
+        rc("v", "google_compute_ha_vpn_gateway", {"region": "asia-south1"}),
+        rc("fn", "google_cloudfunctions2_function", {"location": "asia-south1"}),
+        rc("b", "google_compute_backend_service", {}),
+    ]}
+    assert guard.evaluate_plan(plan, 10, 500, regions=("asia-south1",)) == []

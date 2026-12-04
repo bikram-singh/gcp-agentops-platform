@@ -61,7 +61,8 @@ Rules:
   "deny(403)" and match { expr { expression = "evaluatePreconfiguredWaf('xss-v33-stable')" } }, and the default rule at priority
   2147483647 with action "allow" and match { versioned_expr = "SRC_IPS_V1" config { src_ip_ranges = ["*"] } }. Enable compute and run.
 - Cloud Spanner: google_spanner_instance with config = "regional-<region>", display_name, processing_units = 100, and a
-  google_spanner_database with deletion_protection = false and its instance set by attribute. Enable spanner.googleapis.com.
+  google_spanner_database with deletion_protection = false and its instance set by attribute. Grant roles to a service account with
+  google_spanner_database_iam_member (instance, database and member set by attribute, role roles/spanner.databaseUser). Enable spanner.googleapis.com.
 - Cloud Functions 2nd gen (google_cloudfunctions2_function): the source zip is built with the one allowed archive lookup,
   data "archive_file" with type = "zip", output_path = "${path.module}/function-source.zip" and an inline source { content = "..."
   filename = "main.py" } block plus a second one for requirements.txt containing functions-framework (never source_dir or source_file; main.py imports functions_framework and decorates the handler with @functions_framework.http), uploaded by a google_storage_bucket_object into a new bucket

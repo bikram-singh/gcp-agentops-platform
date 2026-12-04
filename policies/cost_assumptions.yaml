@@ -17,6 +17,11 @@ free_types:
   - google_compute_router
   - google_compute_region_network_endpoint_group
   - google_compute_url_map
+  - google_compute_health_check
+  - google_compute_security_policy_rule
+  - google_compute_ssl_policy
+  - google_compute_route
+  - google_cloud_run_service_iam_member
   - google_compute_target_http_proxy
   - google_compute_target_https_proxy
   - google_compute_managed_ssl_certificate
@@ -24,6 +29,8 @@ free_types:
   - google_certificate_manager_certificate_map
   - google_certificate_manager_certificate_map_entry
   - google_cloudfunctions2_function_iam_member
+  - google_spanner_database_iam_member
+  - google_spanner_instance_iam_member
   - google_storage_bucket_object
   - google_compute_ha_vpn_gateway
   - google_compute_router_interface

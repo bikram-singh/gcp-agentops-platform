@@ -480,7 +480,8 @@ def rule_firestore(resources):
             for r in _of(resources, "google_firestore_database") if str(attr(r.body, "deletion_policy", "ABANDON")) != "DELETE"]
 
 
-_IAM_TARGETS = ("topic", "subscription", "bucket", "dataset_id", "secret_id", "repository", "service_account_id", "name")
+_IAM_TARGETS = ("topic", "subscription", "bucket", "dataset_id", "secret_id", "repository", "service_account_id", "name",
+                "database", "instance", "cloud_function", "service")
 _OWN_NAMES = ("name", "bucket", "account_id", "dataset_id", "secret_id", "repository_id", "topic_id", "subscription_id")
 _REF = re.compile(r"google_[a-z0-9_]+\.[a-z0-9_]+")
 

@@ -43,11 +43,13 @@ ALLOWED_TYPES = {
     # Load balancer in front of Cloud Run (serverless NEG), with Cloud Armor and certificates
     "google_compute_region_network_endpoint_group", "google_compute_backend_service", "google_compute_url_map",
     "google_compute_target_http_proxy", "google_compute_target_https_proxy", "google_compute_global_forwarding_rule",
-    "google_compute_managed_ssl_certificate",
+    "google_compute_managed_ssl_certificate", "google_compute_health_check", "google_compute_security_policy_rule",
+    "google_compute_ssl_policy", "google_compute_route", "google_cloud_run_service_iam_member",
     "google_certificate_manager_dns_authorization", "google_certificate_manager_certificate",
     "google_certificate_manager_certificate_map", "google_certificate_manager_certificate_map_entry",
     # Spanner, Cloud Functions (2nd gen), Filestore
-    "google_spanner_instance", "google_spanner_database",
+    "google_spanner_instance", "google_spanner_database", "google_spanner_database_iam_member",
+    "google_spanner_instance_iam_member",
     "google_cloudfunctions2_function", "google_cloudfunctions2_function_iam_member", "google_storage_bucket_object",
     "google_filestore_instance",
     # HA VPN between two VPCs
@@ -74,6 +76,7 @@ ALLOWED_APIS = {
     "aiplatform.googleapis.com", "eventarc.googleapis.com", "workflows.googleapis.com",
     "cloudfunctions.googleapis.com", "redis.googleapis.com", "firestore.googleapis.com",
     "cloudtasks.googleapis.com", "certificatemanager.googleapis.com", "spanner.googleapis.com", "file.googleapis.com",
+    "networkservices.googleapis.com", "networksecurity.googleapis.com",
 }
 # Read-only lookups (Terraform `data` blocks). They create nothing, so they are allowed and not counted as resources.
 # Typical use: the email of the Cloud Storage or Pub/Sub service agent, to grant it a role on a topic or key.
