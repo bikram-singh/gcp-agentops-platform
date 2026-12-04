@@ -167,10 +167,6 @@ PAGE = r"""<!doctype html>
  .livebanner.ok{border-color:#cfe3d4;background:#eef8f0;color:#25643a}
  .over{color:#b42318;font-weight:600}
  .by{color:var(--muted);font-size:.78rem;margin-top:.15rem}
- .costcard{background:#f3f6fd;border-radius:10px;padding:.65rem .85rem;margin:.9rem 0;font-size:.9rem}
- .costcard .bar2{height:7px;border-radius:99px;background:#dbe3f5;margin-top:.45rem;overflow:hidden}
- .costcard .bar2 i{display:block;height:100%;background:var(--blue);border-radius:99px}
- .costcard.hot .bar2 i{background:#d9822b}
  .tl{margin:.4rem 0 0;padding:0;list-style:none}
  .tl li{display:flex;gap:.6rem;padding:.3rem 0;border-bottom:1px solid var(--line);font-size:.88rem}
  .tl .w{min-width:10.5rem;color:var(--muted)}
@@ -445,19 +441,10 @@ function timelineEl(r){
   d.append(el('summary',null,'Run timeline'),body);if(d.open)load();
   return d;
 }
-function costCard(r){
-  if(!r||!r.cost||!r.cost.cap)return null;
-  const hi=Number(r.cost.high||0),cap=Number(r.cost.cap),pct=Math.max(0,Math.min(100,Math.round(hi/cap*100)));
-  const c=el('div','costcard'+(pct>=75?' hot':''));
-  c.append(el('div',null,'Monthly worst case USD '+hi+' of the USD '+cap+' cap ('+pct+'%). A short test costs a fraction of this.'));
-  const b=el('div','bar2');const i=document.createElement('i');i.style.width=Math.max(2,pct)+'%';b.append(i);c.append(b);return c;
-}
 function panel(){
   panelInner();
   const box=$('work'),r=S.run,v=view();
   if(r&&['designed','blocked','planned','approved','applied','partial','destroyed'].includes(r.status)&&!jobRunning()&&S.tab===tabOf(v)){
-    const cc=['planned','approved','applied','partial'].includes(r.status)?costCard(r):null;
-    if(cc){const t=box.querySelector('.tiles');if(t)t.insertAdjacentElement('afterend',cc);else{const h=box.querySelector('h2');if(h)h.insertAdjacentElement('afterend',cc);}}
     box.append(timelineEl(r));
   }
 }

@@ -401,8 +401,9 @@ _NAME_ATTR = {
 }
 
 
-def rule_unique_names(resources):
+def rule_unique_names(resources, request=""):
     out = []
+    wanted = (request or "").lower()
     for r in resources:
         key = _NAME_ATTR.get(r.type)
         if not key:
@@ -413,6 +414,8 @@ def rule_unique_names(resources):
         text = str(v)
         if "random_id" in text or text.startswith("local."):
             continue  # a local is assumed to carry the suffix (the config's own locals are not resolved here)
+        if text.lower() in wanted:
+            continue  # the person asked for exactly this name; the deploy planner checks it is free
         out.append(Finding("UNIQUE-NAME", "FAIL", r.addr,
                            f'{key} is "{text}", which is the same on every deployment and can collide with a leftover or another run.',
                            f'Add one random_id (byte_length = 2) and set {key} = "<short-name>-${{random_id.suffix.hex}}".'))
@@ -422,7 +425,7 @@ def rule_unique_names(resources):
 RULES: list[Rule] = [rule_gcp_only, rule_sql_private, rule_sql_peering, rule_open_cidr, rule_public_iam, rule_primitive_roles,
                      rule_sa_key, rule_bucket, rule_hardcoded_secret, rule_run_ingress, rule_cmek, rule_labels,
                      rule_hardcoded_project, rule_gke, rule_vm, rule_external_address, rule_dns_private,
-                     rule_runs_as_own_sa, rule_firestore, rule_literal_iam_targets, rule_unique_names]
+                     rule_runs_as_own_sa, rule_firestore, rule_literal_iam_targets]
 
 
 def review_directory(directory: Path) -> dict:
@@ -430,6 +433,9 @@ def review_directory(directory: Path) -> dict:
     findings: list[Finding] = list(check_docs(load_docs(directory)))
     for rule in RULES:
         findings.extend(rule(resources))
+    req_file = Path(directory) / "REQUEST.txt"
+    request = req_file.read_text(encoding="utf-8") if req_file.exists() else ""
+    findings.extend(rule_unique_names(resources, request))
     from . import checkov  # local import: optional tool
 
     ck = checkov.run_checkov(directory)

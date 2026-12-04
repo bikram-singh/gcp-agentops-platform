@@ -39,6 +39,10 @@ Rules:
   jobs, Cloud Scheduler jobs, Workflows, Cloud Tasks queues, secrets, BigQuery datasets (underscores, not hyphens), key rings.
   Keep names short: a service account account_id is at most 30 characters and a bucket name at most 63. Reference resources by
   attribute everywhere else, never by a typed name.
+- Exact names: if the request explicitly gives a name for a resource ("a VM named jump-host", "a bucket called team-data"),
+  use that exact name for that one resource, with no suffix, and still suffix every other named resource. Copy the name
+  exactly as the request spells it. The deploy planner checks the sandbox first and blocks the run with a clear message if
+  that name is already taken, so never invent a different name to avoid a clash.
 - If write_terraform_files says the run_id was already deployed, call it again with the new run_id it suggests and use that
   run_id everywhere after.
 - GCP resources only. Providers: only hashicorp/google (and hashicorp/random if needed).

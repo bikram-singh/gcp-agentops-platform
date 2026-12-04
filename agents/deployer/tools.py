@@ -18,6 +18,7 @@ from agents.security_reviewer.rules import review_directory
 
 from .approval import check_approval, plan_fingerprint
 from .guard import evaluate_plan, summarize_plan
+from .exists import existing_name_violations
 
 PLATFORM_PROJECT = "gcp-agentops-platform"
 _RUN_ID = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")
@@ -144,6 +145,7 @@ def plan_terraform(run_id: str) -> dict:
         return {"status": "error", "reason": f"{type(exc).__name__}: {exc}"}
 
     violations = evaluate_plan(plan_json, cost["total_high"], max_monthly_usd(), project)
+    violations += existing_name_violations(plan_json, project)
     summary = {
         "run_id": run_id,
         "project": project,
