@@ -118,15 +118,14 @@ PAGE = r"""<!doctype html>
  .box{border:1.5px solid var(--c);border-radius:12px;padding:.4rem .5rem .55rem;background:#fff}
  .box .t{font-size:.7rem;text-transform:uppercase;letter-spacing:.1em;text-align:center;color:var(--c);font-weight:700;border-bottom:2px solid var(--c);padding-bottom:.2rem;margin-bottom:.45rem}
  .box .r{display:flex;gap:.3rem}
- .qbox{--c:#25643a;border:1.5px solid var(--c);border-radius:12px;padding:.4rem .8rem .6rem;background:#fff;margin:0 0 1.1rem}
- .qbox.warn{--c:#b7791f}
- .qbox .qt{font-size:.7rem;text-transform:uppercase;letter-spacing:.1em;text-align:center;color:var(--c);font-weight:700;border-bottom:2px solid var(--c);padding-bottom:.2rem;margin-bottom:.5rem}
- .qbox .qrow{display:flex;gap:.8rem;align-items:center;justify-content:space-between;flex-wrap:wrap}
- .qbox .qmsg{font-weight:700;font-size:1rem;color:var(--c)}
- .qbox .qbtns{display:flex;gap:.8rem;align-items:center}
- .qbox .qbtns button{margin:0;padding:.35rem .9rem;border-radius:99px;font-size:.8rem;font-weight:600;background:#fff;color:var(--c);border:1.5px solid var(--c);cursor:pointer}
- .qbox .qbtns a{font-size:.8rem;color:var(--muted)}
- .qbox td.ok{color:#25643a;font-weight:700}.qbox td.no{color:#9b1c1c;font-weight:700}
+ .qb{flex-wrap:wrap;background:#eef8f0;border-color:#cfe3d4;color:#25643a;margin:0 0 1.1rem}
+ .qb.warn{background:#fdf6e6;border-color:#f0d9a8;color:#8a5a12}
+ .qb .qmsg{font-weight:700}
+ .qb .qlink{margin:0 0 0 .4rem;padding:0;background:none;border:0;color:inherit;text-decoration:underline;font-size:inherit;font-weight:600;cursor:pointer}
+ .qb #qdetail{flex-basis:100%;background:#fff;color:#1f2a44;border-radius:10px;padding:.6rem .8rem;margin-top:.3rem}
+ .qb #qdetail .qhead{font-weight:700;font-size:1rem}
+ .qb #qdetail .qsub{color:var(--muted);font-size:.9rem;margin-bottom:.3rem}
+ .qb td.ok{color:#25643a;font-weight:700}.qb td.no{color:#9b1c1c;font-weight:700}
  .box .r button.s{flex:1;min-width:0}
  @media(max-width:760px){.ph{grid-template-columns:1fr 1fr}.ph .box:first-child{grid-column:1/3}}
  .run{color:var(--bad)!important;font-weight:700}
@@ -177,10 +176,10 @@ PAGE = r"""<!doctype html>
  <div class="box" style="--c:#0f8a8a"><div class="t">Deploy</div><div class="r" id="ch_deploy"></div></div>
 </div>
 <div id="modebanner"></div>
-<div id="qualitytile" class="qbox" style="display:none">
- <div class="qt">Agent quality</div>
- <div class="qrow"><span class="qmsg" id="qmsg"></span><span class="qbtns"><button class="s" id="qtoggle" type="button">View results</button><a id="qgh" target="_blank" rel="noopener">Open on GitHub</a></span></div>
+<div id="qualitytile" class="banner qb" style="display:none">
+ <span class="qmsg" id="qmsg"></span><button class="qlink" id="qtoggle" type="button">View results</button>
  <div id="qdetail" style="display:none"></div>
+</div>
 </div>
 <div id="livebanner" class="livebanner" style="display:none"></div>
 <div class="tabs"><button id="tabD" class="tab on">Design</button><button id="tabY" class="tab">Deploy</button><button id="tabX" class="tab">Delete resources <span id="tdcount"></span></button><button id="tabA" class="tab">Audit</button></div>
@@ -636,17 +635,19 @@ async function del2(id,confirm){
   render();
   try{const q=await (await fetch('/api/quality')).json();
     if(q&&q.total){const t=$('qualitytile'),ok=q.passed===q.total,d=new Date(q.at);
-      t.style.display='block';t.className='qbox'+(ok?'':' warn');
-      $('qmsg').textContent=q.passed+' of '+q.total+' evaluation cases passed on '+d.toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})+' (model cost USD '+Number(q.usd||0).toFixed(2)+')';
-      const g=$('qgh');if(q.run_url){g.href=q.run_url;}else{g.style.display='none';}
+      t.style.display='flex';t.className='banner qb'+(ok?'':' warn');
+      $('qmsg').textContent='Agent quality: '+q.passed+' of '+q.total+' evaluation cases passed on '+d.toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})+' (model cost USD '+Number(q.usd||0).toFixed(2)+').';
       const cs=q.cases||[],has=k=>cs.some(c=>c[k]!==undefined&&c[k]!==null);
       const cols=[['id','Case'],['passed','Result'],['cost','Cost / month'],['tokens','Tokens'],['seconds','Seconds'],['problems','Problems']].filter(k=>k[0]==='id'||k[0]==='passed'||has(k[0]));
-      const tb=el('table'),hr=el('tr');cols.forEach(k=>hr.append(el('th',null,k[1])));tb.append(el('thead')).append(hr);
+      const tb=el('table'),hr=el('tr');cols.forEach(k=>hr.append(el('th',null,k[1])));const th=el('thead');th.append(hr);tb.append(th);
       const body=el('tbody');
       cs.forEach(c=>{const tr=el('tr');cols.forEach(k=>{const v=c[k[0]];
         if(k[0]==='passed'){const td=el('td',c.passed?'ok':'no',c.passed?'PASS':'FAIL');tr.append(td);}
-        else tr.append(cell(v==null?'':v));});body.append(tr);});
-      tb.append(body);$('qdetail').textContent='';$('qdetail').append(tb);
+        else tr.append(cell(v==null?'':((k[0]==='cost'||k[0]==='seconds')&&typeof v==='number'?v.toFixed(1):v)));});body.append(tr);});
+      tb.append(body);const qd=$('qdetail');qd.textContent='';
+      qd.append(el('div','qhead','Agent evaluation: '+q.passed+'/'+q.total+' passed'));
+      qd.append(el('div','qsub','Model calls cost about USD '+Number(q.usd||0).toFixed(2)+(q.tokens?' ('+Number(q.tokens).toLocaleString('en-US')+' tokens).':'.')));
+      qd.append(tb);
       $('qtoggle').onclick=()=>{const x=$('qdetail'),open=x.style.display==='none';x.style.display=open?'block':'none';$('qtoggle').textContent=open?'Hide results':'View results';};}}catch(e){}
   setInterval(()=>{if(actions)renderBanner();},60000);
 })();
