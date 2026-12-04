@@ -132,6 +132,13 @@ PAGE = r"""<!doctype html>
  .blink{animation:bl 1.3s ease-in-out infinite}
  @keyframes bl{0%,100%{opacity:1}50%{opacity:.3}}
  @media(prefers-reduced-motion:reduce){.blink,.box button.s.pulse{animation:none}}
+ .sp{display:inline-block;width:1.5em;height:1.5em;vertical-align:middle;margin:-.3em 0 -.3em .6rem;line-height:0}
+ .sp svg{width:100%;height:100%;display:block}
+ .sp .arc{transform-box:view-box;transform-origin:50% 50%;animation:spinr 1.5s linear infinite}
+ @keyframes spinr{to{transform:rotate(360deg)}}
+ .box .t{position:relative}
+ .box .t .sp{position:absolute;right:.3rem;top:50%;margin:0;width:20px;height:20px;transform:translateY(-58%)}
+ @media(prefers-reduced-motion:reduce){.sp .arc{animation-duration:6s}}
  .okc{color:var(--ok)!important;font-weight:700}
 
  .box button.s{margin:0;padding:.4rem .3rem;border-radius:99px;font-size:.78rem;font-weight:600;background:#fff;color:var(--muted);border:1px solid var(--line);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -170,10 +177,10 @@ PAGE = r"""<!doctype html>
 </div></div>
 <div class="wrap">
 <div class="ph" id="phasebar">
- <div class="box" style="--c:#1f5fcf"><div class="t">Design</div><div class="r" id="ch_design"></div></div>
- <div class="box" style="--c:#6b46c1"><div class="t">Plan</div><div class="r" id="ch_plan"></div></div>
- <div class="box" style="--c:#b7791f"><div class="t">Approve</div><div class="r" id="ch_approve"></div></div>
- <div class="box" style="--c:#0f8a8a"><div class="t">Deploy</div><div class="r" id="ch_deploy"></div></div>
+ <div class="box" style="--c:#1f5fcf"><div class="t">Design<span class="sp" id="sp_design"></span></div><div class="r" id="ch_design"></div></div>
+ <div class="box" style="--c:#6b46c1"><div class="t">Plan<span class="sp" id="sp_plan"></span></div><div class="r" id="ch_plan"></div></div>
+ <div class="box" style="--c:#b7791f"><div class="t">Approve<span class="sp" id="sp_approve"></span></div><div class="r" id="ch_approve"></div></div>
+ <div class="box" style="--c:#0f8a8a"><div class="t">Deploy<span class="sp" id="sp_deploy"></span></div><div class="r" id="ch_deploy"></div></div>
 </div>
 <div id="modebanner"></div>
 <div id="qualitytile" class="banner qb" style="display:none">
@@ -315,6 +322,9 @@ function designState(steps,finished){
   if(!finished){const i=arr.findIndex(x=>x!=='done');if(i>=0&&arr[i]!=='bad')arr[i]='active';}
   return arr;
 }
+const SPIN='<svg viewBox="0 0 48 48" aria-hidden="true"><g class="arc" fill="none" stroke="#6c63e6" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round"><path d="M41.2 36.0A21 21 0 1 1 42.2 13.5"/><path d="M43.2 6.6L42.2 13.5L35.7 10.9"/></g><g fill="#d6dcff" stroke="#0b2a6b" stroke-width="2.6" stroke-linejoin="round" transform="translate(24 24) scale(.78) translate(-24 -24)"><g transform="translate(24 24)"><rect x="-3.6" y="-15" width="7.2" height="8" rx="1.4"/><rect x="-3.6" y="-15" width="7.2" height="8" rx="1.4" transform="rotate(60)"/><rect x="-3.6" y="-15" width="7.2" height="8" rx="1.4" transform="rotate(120)"/><rect x="-3.6" y="-15" width="7.2" height="8" rx="1.4" transform="rotate(180)"/><rect x="-3.6" y="-15" width="7.2" height="8" rx="1.4" transform="rotate(240)"/><rect x="-3.6" y="-15" width="7.2" height="8" rx="1.4" transform="rotate(300)"/></g><circle cx="24" cy="24" r="11.5"/><circle cx="24" cy="24" r="4" fill="#fff"/></g></svg>';
+function spinner(){const e=document.createElement('span');e.className='sp';e.innerHTML=SPIN;return e;}
+function busyHead(text,cls){const h=el('h2');h.append(el('span',cls||'blink',text),spinner());return h;}
 function jobRunning(){return !!(S.job&&S.job.state==='running');}
 function chipStates(){
   const c=Array(8).fill('todo'),j=S.job,r=S.run,st=r?r.status:null;
@@ -336,6 +346,8 @@ function renderChips(){
   const c=chipStates();
   const boxes=['ch_design','ch_design','ch_design','ch_design','ch_plan','ch_approve','ch_deploy','ch_deploy'];
   ['ch_design','ch_plan','ch_approve','ch_deploy'].forEach(id=>{$(id).textContent='';});
+  ['design','plan','approve','deploy'].forEach(n=>{$('sp_'+n).textContent='';});
+  if(jobRunning())c.forEach((st,i)=>{if(st==='active')$('sp_'+boxes[i].slice(3)).append(spinner().firstChild);});
   c.forEach((st,i)=>{
     const b=el('button','s '+st+(st==='active'&&jobRunning()?' pulse':''),(st==='done'?'\u2713 ':st==='bad'?'\u2717 ':'')+NAMES[i]);
     b.onclick=()=>{if(AG[i]){S.focus=AG[i];S.detOpen=true;render();const t=document.querySelector('[data-agent="'+AG[i]+'"]');if(t)t.scrollIntoView({behavior:'smooth',block:'center'});}};
@@ -402,7 +414,7 @@ function panel(){
   if(r){run.textContent='';run.append(el('strong','','Run id: '),el('strong','mono',r.run_id));}
   if(v==='designing'){
     const n=designState(S.job.steps,false).filter(x=>x==='done').length;
-    box.append(el('h2','blink','Designing'),el('p','note blink','Architect, then Terraform and Security review (up to 3 tries), then FinOps. This takes a few minutes. '+n+' of 4 agents finished.'),details());return;
+    box.append(busyHead('Designing'),el('p','note blink','Architect, then Terraform and Security review (up to 3 tries), then FinOps. This takes a few minutes. '+n+' of 4 agents finished.'),details());return;
   }
   if(v==='designed'||v==='design_bad'){
     box.append(el('h2',null,v==='design_bad'?'Security review did not pass':'Design ready'));
@@ -419,7 +431,7 @@ function panel(){
     bar.append(btn(v==='designed'?'Start over':'Change request','',newRequest));
     box.append(bar,errLine());return;
   }
-  if(v==='planning'){box.append(el('h2','blink','Creating plan'),el('p','note blink','Running terraform init and plan, then the deploy guard. Nothing is created.'),run,details());return;}
+  if(v==='planning'){box.append(busyHead('Creating plan'),el('p','note blink','Running terraform init and plan, then the deploy guard. Nothing is created.'),run,details());return;}
   if(v==='planned'){
     box.append(el('h2',null,'Review the plan'),run);
     const t=el('div','tiles');
@@ -444,7 +456,7 @@ function panel(){
     box.append(el('h2',null,'Approved'),run,el('p','note','The plan is locked. Any change to the files makes it stale. Deploy creates the resources in '+r.project+'.'));
     const bar=el('div','bar');bar.append(btn('Deploy to sandbox','primary',()=>startDeploy(r.run_id)));box.append(bar,details(),errLine());return;
   }
-  if(v==='deploying'){box.append(el('h2','blink','Deploying'),el('p','note blink','Applying the plan, then the Observer checks health and drift.'),run,details());return;}
+  if(v==='deploying'){box.append(busyHead('Deploying'),el('p','note blink','Applying the plan, then the Observer checks health and drift.'),run,details());return;}
   if(v==='applied'){
     box.append(el('h2',null,'Deployed'),run);
     const ob=lastStep('observer');
@@ -472,7 +484,7 @@ function panel(){
     if(S.delAsk){box.append(el('p','note','This deletes whatever this run created in '+r.project+'.'));box.append(confirmRow(r,'Confirm delete','danger',v=>startDelete(r.run_id,v)));}
     box.append(errLine());return;
   }
-  if(v==='deleting'){box.append(el('h2','blink run','Deleting resources'),el('p','note run blink','Delete is running: terraform destroy. This can take a few minutes.'),run,details());return;}
+  if(v==='deleting'){box.append(busyHead('Deleting resources','blink run'),el('p','note run blink','Delete is running: terraform destroy. This can take a few minutes.'),run,details());return;}
   if(v==='destroyed'){
     box.append(el('h2',null,'Resources deleted'),run,el('p','note','Everything this run created has been removed.'));
     const bar=el('div','bar');bar.append(btn('New request','primary',newRequest));box.append(bar);return;
