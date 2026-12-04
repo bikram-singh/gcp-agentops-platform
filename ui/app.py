@@ -331,6 +331,7 @@ function designState(steps,finished){
 }
 const SPIN='<svg viewBox="0 0 48 48" aria-hidden="true"><g class="arc" fill="none" stroke="#6c63e6" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round"><path d="M41.2 36.0A21 21 0 1 1 42.2 13.5"/><path d="M43.2 6.6L42.2 13.5L35.7 10.9"/></g><g fill="#d6dcff" stroke="#0b2a6b" stroke-width="2.6" stroke-linejoin="round" transform="translate(24 24) scale(.78) translate(-24 -24)"><g transform="translate(24 24)"><rect x="-3.6" y="-15" width="7.2" height="8" rx="1.4"/><rect x="-3.6" y="-15" width="7.2" height="8" rx="1.4" transform="rotate(60)"/><rect x="-3.6" y="-15" width="7.2" height="8" rx="1.4" transform="rotate(120)"/><rect x="-3.6" y="-15" width="7.2" height="8" rx="1.4" transform="rotate(180)"/><rect x="-3.6" y="-15" width="7.2" height="8" rx="1.4" transform="rotate(240)"/><rect x="-3.6" y="-15" width="7.2" height="8" rx="1.4" transform="rotate(300)"/></g><circle cx="24" cy="24" r="11.5"/><circle cx="24" cy="24" r="4" fill="#fff"/></g></svg>';
 function spinner(){const e=document.createElement('span');e.className='sp';e.innerHTML=SPIN;return e;}
+function setBusy(st,text){st.className='note run';st.textContent='';st.append(el('span','blink',text),spinner());}
 function busyHead(text,cls){const h=el('h2');h.append(el('span',cls||'blink',text),spinner());return h;}
 const WAITSVG='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12M6 21h12M7 3c0 5 5 6 5 9s-5 4-5 9M17 3c0 5-5 6-5 9s5 4 5 9" fill="none" stroke="#c98a1c" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M9 19c.8-2 2-2.6 3-2.6s2.2.6 3 2.6z" fill="#e0a43a"/></svg>';
 function waitIcon(){const e=document.createElement('span');e.className='sp w';e.innerHTML=WAITSVG;return e;}
@@ -555,7 +556,9 @@ function renderRuns(){
   if(!deployed){const tr=document.createElement('tr');tr.append(cell('Nothing is deployed right now, so there is nothing to delete.'),cell(''),cell(''),cell(''));tdb.append(tr);}
   $('tdcount').textContent=deployed?'('+deployed+')':'';
 }
-function render(){renderChips();panel();renderRuns();renderBanner();}
+function render(){renderChips();panel();renderRuns();renderBanner();
+  if(S.job&&S.job.state==='running'&&S.job.kind==='teardown'&&$('status2')&&!$('status2').querySelector('.sp'))setBusy($('status2'),'Deleting resources ... running (can take several minutes)');
+  else if(!window.delBusy&&$('status2')&&$('status2').querySelector('.sp')){$('status2').textContent='';$('status2').className='note';}}
 
 async function post(path,body){
   const r=await fetch(path,{method:'POST',headers:H,body:JSON.stringify(body||{})});
@@ -580,7 +583,7 @@ async function resumeActive(){
     const j=(await r.json()).job;if(!j)return false;
     S.job={kind:j.kind,state:'running',steps:j.steps||[],run_id:j.run_id};S.steps=S.base.concat(j.steps||[]);
     if(j.run_id){const f=S.runs.find(x=>x.run_id===j.run_id);if(f){S.run=f;location.hash='run='+f.run_id;}}
-    autoTab();render();pollJob(j.id,j.kind);return true;
+    if(j.kind==='teardown')showTab('delete',true);else autoTab();render();pollJob(j.id,j.kind);return true;
   }catch(e){return false;}
 }
 async function quietRefresh(){
@@ -664,10 +667,10 @@ function confirmBox2(acts,run){
     acts.append(inp,go,btn('Cancel','',()=>renderRuns()));inp.focus();}));
 }
 async function del2(id,confirm){
-  const out=$('out2'),st=$('status2');out.textContent='';
+  const out=$('out2'),st=$('status2');out.textContent='';window.delBusy=true;
   try{
     const d=await post('/api/actions/'+id+'/teardown',{confirm});
-    st.className='note run';st.textContent='Delete resources ... running (can take several minutes)';
+    setBusy(st,'Deleting resources ... running (can take several minutes)');
     while(true){
       await new Promise(r=>setTimeout(r,3000));
       const r=await fetch('/api/jobs/'+d.job_id,{headers:H});const j=await r.json();
@@ -678,7 +681,7 @@ async function del2(id,confirm){
       if(j.state==='failed'){st.className='note run';st.textContent='Delete resources failed: '+j.error;break;}
     }
   }catch(e){st.className='note run';st.textContent='Error: '+e.message;}
-  await loadRuns();render();
+  window.delBusy=false;await loadRuns();render();
 }
 (async()=>{
   const m=await (await fetch('/api/mode')).json();actions=m.actions;LIMITS={max_live:m.max_live||3,warn_hours:m.warn_hours||1,auto_delete_hours:m.auto_delete_hours||0,max_extensions:m.max_extensions||2,extend_hours:m.extend_hours||1};
