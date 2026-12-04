@@ -19,6 +19,7 @@ from agents.security_reviewer.rules import review_directory
 from .approval import check_approval, plan_fingerprint
 from .guard import evaluate_plan, summarize_plan
 from .exists import existing_name_violations
+from .labels import write_labels
 
 PLATFORM_PROJECT = "gcp-agentops-platform"
 _RUN_ID = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")
@@ -29,6 +30,21 @@ def sandbox_project() -> str:
 
 
 def max_monthly_usd() -> float:
+    """The monthly cost cap in USD, which is what the cost estimates are in.
+
+    The cap is set in rupees (AGENTOPS_MAX_MONTHLY_INR) and converted with the live USD to INR rate, so the rupee figure shown in the
+    UI stays the same round number. If no rate is known, AGENTOPS_MAX_MONTHLY_USD (default 275) is used instead.
+    """
+    try:
+        inr = float(os.getenv("AGENTOPS_MAX_MONTHLY_INR", "0") or 0)
+    except ValueError:
+        inr = 0.0
+    if inr > 0:
+        from agents.common.fx import usd_inr
+
+        rate = usd_inr().get("rate")
+        if rate:
+            return round(inr / rate, 4)
     try:
         return float(os.getenv("AGENTOPS_MAX_MONTHLY_USD", "275"))
     except ValueError:
@@ -128,6 +144,7 @@ def plan_terraform(run_id: str) -> dict:
         return {"status": "error", "reason": cost["error"]}
 
     hosting.write_backend(run_dir, run_id)
+    write_labels(run_dir, run_id)
     try:
         init = run_tf(["init", "-input=false", "-no-color"], run_dir)
         if init.returncode != 0:

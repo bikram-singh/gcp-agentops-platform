@@ -12,7 +12,8 @@ from agents.security_reviewer.rules import load_resources
 
 # Types that are plumbing, not architecture. They are counted instead of drawn.
 _HIDDEN = {"random_id", "random_password", "google_project_service", "google_secret_manager_secret_version",
-           "google_sql_database", "google_sql_user", "google_dns_record_set"}
+           "google_sql_database", "google_sql_user", "google_dns_record_set", "google_compute_router_interface",
+           "google_compute_router_peer", "google_certificate_manager_certificate_map_entry", "google_storage_bucket_object"}
 _IAM_SUFFIX = "_iam_member"
 
 LAYERS = [
@@ -29,7 +30,8 @@ _LAYER = {
     "edge": ("google_compute_security_policy", "google_dns_managed_zone", "google_compute_global_forwarding_rule",
              "google_compute_forwarding_rule", "google_compute_url_map", "google_compute_target_https_proxy",
              "google_compute_backend_service", "google_compute_managed_ssl_certificate", "google_certificate_manager_certificate",
-             "google_compute_region_network_endpoint_group", "google_compute_health_check", "google_compute_global_address"),
+             "google_compute_region_network_endpoint_group", "google_compute_health_check", "google_compute_target_http_proxy",
+             "google_certificate_manager_certificate_map", "google_certificate_manager_dns_authorization"),
     "compute": ("google_compute_instance", "google_compute_instance_template", "google_compute_instance_group_manager",
                 "google_compute_region_instance_group_manager", "google_compute_autoscaler", "google_container_cluster",
                 "google_container_node_pool", "google_cloud_run_v2_service", "google_cloud_run_v2_job",
@@ -40,7 +42,7 @@ _LAYER = {
              "google_firestore_database", "google_redis_instance", "google_spanner_instance", "google_spanner_database",
              "google_filestore_instance", "google_artifact_registry_repository"),
     "network": ("google_compute_network", "google_compute_subnetwork", "google_compute_router", "google_compute_router_nat", "google_compute_firewall",
-                "google_compute_address", "google_vpc_access_connector", "google_service_networking_connection",
+                "google_compute_address", "google_compute_global_address", "google_vpc_access_connector", "google_service_networking_connection",
                 "google_compute_ha_vpn_gateway", "google_compute_external_vpn_gateway", "google_compute_vpn_tunnel"),
     "identity": ("google_service_account", "google_secret_manager_secret", "google_kms_key_ring", "google_kms_crypto_key"),
     "ops": ("google_logging_project_sink", "google_logging_metric", "google_monitoring_notification_channel",
@@ -74,7 +76,9 @@ ICONS = {
     "google_compute_health_check": "Cloud-Load-Balancing", "google_compute_region_network_endpoint_group": "Cloud-Load-Balancing",
     "google_compute_ha_vpn_gateway": "Cloud-VPN", "google_compute_vpn_tunnel": "Cloud-VPN",
     "google_compute_external_vpn_gateway": "Cloud-VPN", "google_filestore_instance": "Filestore",
-    "google_compute_managed_ssl_certificate": "Certificate-Manager", "google_certificate_manager_certificate": "Certificate-Manager",
+    "google_compute_managed_ssl_certificate": "Certificate-Manager", "google_compute_target_http_proxy": "Cloud-Load-Balancing",
+    "google_compute_region_network_endpoint_group": "Cloud-Load-Balancing", "google_certificate_manager_certificate_map": "Certificate-Manager",
+    "google_certificate_manager_dns_authorization": "Certificate-Manager", "google_certificate_manager_certificate": "Certificate-Manager",
 }
 _TYPE_LAYER = {t: k for k, ts in _LAYER.items() for t in ts}
 _REF = re.compile(r"\b(google_[a-z0-9_]+)\.([A-Za-z0-9_]+)")
@@ -110,8 +114,45 @@ def _kind(rtype: str) -> str:
     return _FRIENDLY.get(rtype) or rtype.removeprefix("google_").replace("_", " ").capitalize()
 
 
-def build_graph(directory: Path) -> dict:
+def _scalars(body: dict, limit: int = 10) -> dict:
+    """Plain top-level settings worth showing when a box is clicked (no references, no secrets, no labels)."""
+    out = {}
+    for k, v in body.items():
+        if k.startswith("__") or k in ("labels", "metadata", "lifecycle") or len(out) >= limit:
+            continue
+        if isinstance(v, list) and len(v) == 1 and not isinstance(v[0], (dict, list)):
+            v = v[0]
+        if isinstance(v, str) and len(v) >= 2 and v[0] == '"' and v[-1] == '"':
+            v = v[1:-1]
+        if isinstance(v, bool) or isinstance(v, (int, float)) or (isinstance(v, str) and v and len(v) <= 60 and "${" not in v):
+            out[k] = v
+    return out
+
+
+def _places(resources) -> list[str]:
+    seen: list[str] = []
+    for r in resources:
+        for key in ("region", "location", "zone"):
+            v = r.body.get(key)
+            if isinstance(v, list) and len(v) == 1:
+                v = v[0]
+            if isinstance(v, str):
+                v = v.strip('"')
+                if key == "zone" and v.count("-") >= 2:
+                    v = v.rsplit("-", 1)[0]
+                if v and "${" not in v and v not in seen and re.fullmatch(r"[a-z]+-[a-z]+\d+|global|us|eu|asia", v):
+                    seen.append(v)
+    return seen
+
+
+def build_graph(directory: Path, costs: dict | None = None, findings: list[dict] | None = None) -> dict:
+    """costs: {address: (low_usd, high_usd)}; findings: reviewer findings as dicts. Both optional."""
     resources, errors = load_resources(Path(directory))
+    costs = costs or {}
+    flagged: dict[str, list[dict]] = {}
+    for f in findings or []:
+        flagged.setdefault(f.get("resource", ""), []).append({"rule": f.get("rule"), "severity": f.get("severity"),
+                                                              "message": f.get("message")})
     nodes, hidden, iam = [], 0, 0
     index: dict[str, str] = {}
     for r in resources:
@@ -123,8 +164,11 @@ def build_graph(directory: Path) -> dict:
             continue
         nid = f"{r.type}.{r.name}"
         index[nid] = nid
+        c = costs.get(nid)
         nodes.append({"id": nid, "type": r.type, "kind": _kind(r.type), "name": r.name,
-                      "layer": _TYPE_LAYER.get(r.type, "other"), "icon": ICONS.get(r.type)})
+                      "layer": _TYPE_LAYER.get(r.type, "other"), "icon": ICONS.get(r.type),
+                      "attrs": _scalars(r.body), "cost": {"low": c[0], "high": c[1]} if c and c[1] else None,
+                      "findings": flagged.get(nid, [])})
     edges, seen = [], set()
     for r in resources:
         src = f"{r.type}.{r.name}"
@@ -137,4 +181,4 @@ def build_graph(directory: Path) -> dict:
                 edges.append({"from": src, "to": dst})
     used = {n["layer"] for n in nodes}
     return {"layers": [{"id": k, "label": v} for k, v in LAYERS if k in used], "nodes": nodes, "edges": edges,
-            "hidden": {"apis_and_helpers": hidden, "iam_bindings": iam}, "parse_errors": errors}
+            "regions": _places(resources), "hidden": {"apis_and_helpers": hidden, "iam_bindings": iam}, "parse_errors": errors}

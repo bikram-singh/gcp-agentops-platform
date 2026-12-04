@@ -104,8 +104,8 @@ def load_docs(directory: Path) -> list[tuple[str, dict]]:
     return docs
 
 
-ALLOWED_PROVIDERS = {"hashicorp/google", "hashicorp/google-beta", "hashicorp/random"}
-_IMPLICIT_PROVIDERS = {"google", "google-beta", "random"}
+ALLOWED_PROVIDERS = {"hashicorp/google", "hashicorp/google-beta", "hashicorp/random", "hashicorp/archive"}
+_IMPLICIT_PROVIDERS = {"google", "google-beta", "random", "archive"}
 _EXEC_TYPES = {"null_resource", "local_file", "local_sensitive_file"}
 
 
@@ -121,6 +121,17 @@ def check_docs(docs: list[tuple[str, dict]]) -> list[Finding]:
                 if _clean(dtype) == "external":
                     out.append(Finding("NO-EXEC", "FAIL", fname, "data \"external\" runs a program at plan time.",
                                        "Remove it."))
+                if _clean(dtype) == "archive_file":
+                    for _name, body in (block[dtype].items() if isinstance(block[dtype], dict) else []):
+                        body = body if isinstance(body, dict) else {}
+                        out_path = str(attr(body, "output_path", ""))
+                        if body.get("source_file") or body.get("source_dir") or body.get("source_content_filename"):
+                            out.append(Finding("ARCHIVE-LOCAL", "FAIL", fname,
+                                               "archive_file reads files from the machine that runs Terraform.",
+                                               "Use inline source { content = \"...\" filename = \"...\" } blocks only."))
+                        if out_path.startswith(("/", "~")) or ".." in out_path or ":" in out_path:
+                            out.append(Finding("ARCHIVE-PATH", "FAIL", fname, "archive_file output_path must be a plain relative path.",
+                                               'Use output_path = "${path.module}/function-source.zip".'))
         if any(_clean(k) == "provisioner" for k, _ in walk(doc.get("resource", []))):
             out.append(Finding("NO-EXEC", "FAIL", fname, "A provisioner block runs commands during apply.",
                                "Remove every provisioner block."))
@@ -134,7 +145,7 @@ def check_docs(docs: list[tuple[str, dict]]) -> list[Finding]:
                     if (source and source not in ALLOWED_PROVIDERS) or (not source and pname not in _IMPLICIT_PROVIDERS):
                         out.append(Finding("PROVIDER-ALLOWLIST", "FAIL", fname,
                                            f"Provider '{source or pname}' is not allowed.",
-                                           "Use only hashicorp/google, hashicorp/google-beta or hashicorp/random."))
+                                           "Use only hashicorp/google, hashicorp/google-beta, hashicorp/random or hashicorp/archive."))
     return out
 
 
@@ -356,6 +367,104 @@ def rule_dns_private(resources):
             if str(attr(r.body, "visibility", "public")).lower() != "private"]
 
 
+def rule_load_balancer(resources):
+    out = []
+    https = bool(_of(resources, "google_compute_target_https_proxy"))
+    for r in _of(resources, "google_compute_backend_service"):
+        if not attr(r.body, "security_policy"):
+            out.append(Finding("LB-ARMOR", "WARN", r.addr, "No Cloud Armor policy is attached to this backend service.",
+                               "Set security_policy = google_compute_security_policy.<name>.id."))
+    for r in _of(resources, "google_compute_global_forwarding_rule"):
+        if not https and str(attr(r.body, "port_range", "")).strip() == "80":
+            out.append(Finding("LB-HTTP", "WARN", r.addr, "The load balancer serves plain HTTP (no HTTPS proxy and certificate).",
+                               "Add a target HTTPS proxy with a certificate for the real domain before using it for traffic."))
+    for r in _of(resources, "google_compute_security_policy"):
+        rules = blocks(r.body, "rule")
+        if not any(str(attr(x, "priority", "")) == "2147483647" for x in rules):
+            out.append(Finding("ARMOR-DEFAULT", "WARN", r.addr, "No default rule (priority 2147483647).",
+                               'Add a rule at priority 2147483647 with action "allow" and src_ip_ranges ["*"].'))
+        if not any("preconfiguredwaf" in str(x).lower() for x in rules):
+            out.append(Finding("ARMOR-WAF", "WARN", r.addr, "No preconfigured WAF rule in the policy.",
+                               "Add a deny(403) rule using evaluatePreconfiguredWaf('xss-v33-stable') or similar."))
+    return out
+
+
+def rule_spanner(resources):
+    out = []
+    for r in _of(resources, "google_spanner_database"):
+        if str(attr(r.body, "deletion_protection", "true")).lower() != "false":
+            out.append(Finding("SPANNER-DESTROY", "FAIL", r.addr, "deletion_protection is on (the provider default), so teardown fails.",
+                               "Set deletion_protection = false."))
+    for r in _of(resources, "google_spanner_instance"):
+        if not attr(r.body, "processing_units") and not attr(r.body, "num_nodes"):
+            out.append(Finding("SPANNER-SIZE", "WARN", r.addr, "No size set.", "Set processing_units = 100 for the smallest instance."))
+        else:
+            try:
+                big = int(str(attr(r.body, "num_nodes", "0"))) > 0 or int(str(attr(r.body, "processing_units", "100"))) > 300
+            except ValueError:
+                big = False
+            if big:
+                out.append(Finding("SPANNER-SIZE", "WARN", r.addr, "Larger than needed for a sandbox.", "Use processing_units = 100."))
+    return out
+
+
+def rule_function(resources):
+    out = []
+    for r in _of(resources, "google_cloudfunctions2_function"):
+        sc = blocks(r.body, "service_config")
+        if not any(attr(x, "service_account_email") for x in sc):
+            out.append(Finding("FUNC-DEFAULT-SA", "WARN", r.addr, "The function runs as the default compute service account.",
+                               "Create a dedicated service account and set service_config.service_account_email."))
+        ing = [str(attr(x, "ingress_settings", "ALLOW_ALL")) for x in sc] or ["ALLOW_ALL"]
+        if "ALLOW_ALL" in ing:
+            out.append(Finding("FUNC-INGRESS", "WARN", r.addr, "The function accepts traffic from the internet.",
+                               'Set service_config.ingress_settings = "ALLOW_INTERNAL_ONLY" unless public access is intended.'))
+    for r in _of(resources, "google_cloudfunctions2_function_iam_member"):
+        if str(attr(r.body, "member", "")) in ("allUsers", "allAuthenticatedUsers"):
+            out.append(Finding("FUNC-PUBLIC", "FAIL", r.addr, "The function is open to everyone.", "Grant a service account instead."))
+    return out
+
+
+def rule_vpn(resources):
+    out = []
+    for r in _of(resources, "google_compute_vpn_tunnel"):
+        if str(attr(r.body, "ike_version", "2")) != "2":
+            out.append(Finding("VPN-IKE", "WARN", r.addr, "IKEv1 is weaker.", "Set ike_version = 2."))
+    for r in _of(resources, "google_compute_ha_vpn_gateway"):
+        if not attr(r.body, "network"):
+            out.append(Finding("VPN-NETWORK", "FAIL", r.addr, "The HA VPN gateway has no network.", "Set network to a VPC."))
+    return out
+
+
+def rule_filestore(resources):
+    out = []
+    for r in _of(resources, "google_filestore_instance"):
+        if not any(attr(n, "network") for n in blocks(r.body, "networks")):
+            out.append(Finding("FILESTORE-NETWORK", "FAIL", r.addr, "No VPC network set for the share.",
+                               "Add networks { network = google_compute_network.<name>.name modes = [\"MODE_IPV4\"] }."))
+        if str(attr(r.body, "deletion_protection_enabled", "false")).lower() == "true":
+            out.append(Finding("FILESTORE-DESTROY", "FAIL", r.addr, "Deletion protection is on, so teardown fails.",
+                               "Set deletion_protection_enabled = false."))
+    return out
+
+
+def rule_gke_pool(resources):
+    out = []
+    for r in _of(resources, "google_container_node_pool"):
+        if not blocks(r.body, "management"):
+            out.append(Finding("GKE-POOL-MGMT", "WARN", r.addr, "Auto-repair and auto-upgrade are not set.",
+                               "Add management { auto_repair = true auto_upgrade = true }."))
+        if not any(blocks(nc, "workload_metadata_config") for nc in blocks(r.body, "node_config")):
+            out.append(Finding("GKE-POOL-METADATA", "WARN", r.addr, "The metadata server is not restricted to Workload Identity.",
+                               'Add node_config { workload_metadata_config { mode = "GKE_METADATA" } }.'))
+        try:
+            if int(str(attr(r.body, "node_count", "1"))) > 3:
+                out.append(Finding("GKE-POOL-SIZE", "WARN", r.addr, "More than 3 nodes in a sandbox pool.", "Use node_count = 1 or 2."))
+        except ValueError:
+            pass
+    return out
+
+
 def rule_runs_as_own_sa(resources):
     out = []
     for r in _of(resources, "google_workflows_workflow") + _of(resources, "google_eventarc_trigger"):
@@ -412,6 +521,13 @@ _NAME_ATTR = {
     "google_bigquery_dataset": "dataset_id", "google_kms_key_ring": "name", "google_dns_managed_zone": "name",
     "google_artifact_registry_repository": "repository_id", "google_logging_project_sink": "name",
     "google_container_cluster": "name", "google_redis_instance": "name", "google_vpc_access_connector": "name",
+    "google_compute_backend_service": "name", "google_compute_url_map": "name", "google_compute_target_http_proxy": "name",
+    "google_compute_target_https_proxy": "name", "google_compute_global_forwarding_rule": "name",
+    "google_compute_region_network_endpoint_group": "name", "google_compute_security_policy": "name",
+    "google_spanner_instance": "name", "google_spanner_database": "name", "google_cloudfunctions2_function": "name",
+    "google_filestore_instance": "name", "google_compute_ha_vpn_gateway": "name", "google_compute_vpn_tunnel": "name",
+    "google_container_node_pool": "name", "google_certificate_manager_certificate": "name",
+    "google_certificate_manager_dns_authorization": "name", "google_certificate_manager_certificate_map": "name",
 }
 
 
@@ -439,7 +555,19 @@ def rule_unique_names(resources, request=""):
 RULES: list[Rule] = [rule_gcp_only, rule_sql_private, rule_sql_peering, rule_open_cidr, rule_public_iam, rule_primitive_roles,
                      rule_sa_key, rule_bucket, rule_hardcoded_secret, rule_run_ingress, rule_cmek, rule_labels,
                      rule_hardcoded_project, rule_gke, rule_vm, rule_redis, rule_external_address, rule_dns_private,
-                     rule_runs_as_own_sa, rule_firestore, rule_literal_iam_targets]
+                     rule_runs_as_own_sa, rule_firestore, rule_literal_iam_targets, rule_load_balancer, rule_spanner,
+                     rule_function, rule_vpn, rule_filestore, rule_gke_pool]
+
+
+def quick_findings(directory: Path) -> list[dict]:
+    """The built-in rules only (no Checkov), fast enough to run whenever a diagram is drawn."""
+    resources, _ = load_resources(Path(directory))
+    out: list[Finding] = []
+    for rule in RULES:
+        out.extend(rule(resources))
+    req = Path(directory) / "REQUEST.txt"
+    out.extend(rule_unique_names(resources, req.read_text(encoding="utf-8") if req.exists() else ""))
+    return [f.to_dict() for f in out]
 
 
 def review_directory(directory: Path) -> dict:

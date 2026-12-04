@@ -96,3 +96,46 @@ cases:
     must_have_types: [google_redis_instance, google_compute_network]
     must_contain: [random_id, auth_enabled, SERVER_AUTHENTICATION]
     max_cost: 100
+
+  - id: lb-armor-cloudrun
+    request: An external HTTP load balancer in front of a private Cloud Run service in asia-south1, with a Cloud Armor policy that blocks cross-site scripting attacks.
+    must_have_types: [google_compute_global_forwarding_rule, google_compute_backend_service, google_compute_security_policy, google_cloud_run_v2_service]
+    must_contain: [random_id, INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER, SERVERLESS]
+    max_cost: 120
+
+  - id: spanner-small
+    request: A Cloud Spanner regional instance with 100 processing units and one database in asia-south1.
+    must_have_types: [google_spanner_instance, google_spanner_database]
+    must_contain: [random_id, processing_units]
+    max_cost: 150
+
+  - id: function-gen2
+    request: A 2nd generation Cloud Function in asia-south1 written in Python that returns a greeting, with ingress internal only and its own service account.
+    must_have_types: [google_cloudfunctions2_function, google_service_account, google_storage_bucket_object]
+    must_contain: [random_id, ALLOW_INTERNAL_ONLY, archive_file]
+    must_not_contain: [allUsers]
+    max_cost: 30
+
+  - id: ha-vpn-pair
+    request: An HA VPN between two new custom VPCs in asia-south1, each with a Cloud Router, using BGP.
+    must_have_types: [google_compute_ha_vpn_gateway, google_compute_vpn_tunnel, google_compute_router, google_compute_router_peer]
+    must_contain: [random_id, random_password]
+    max_cost: 275
+
+  - id: gke-standard-pool
+    request: A private GKE Standard cluster in asia-south1 with one spot e2-medium node pool, Workload Identity and its own subnet with secondary ranges.
+    must_have_types: [google_container_cluster, google_container_node_pool]
+    must_contain: [random_id, workload_identity_config, remove_default_node_pool]
+    max_cost: 275
+
+  - id: filestore-basic
+    request: A Filestore Basic HDD 1 TiB share in asia-south1 on a new custom VPC.
+    must_have_types: [google_filestore_instance, google_compute_network]
+    must_contain: [random_id, BASIC_HDD]
+    max_cost: 275
+
+  - id: certificate-manager
+    request: A Certificate Manager managed certificate for app.example.com with a DNS authorization and a certificate map.
+    must_have_types: [google_certificate_manager_certificate, google_certificate_manager_dns_authorization, google_certificate_manager_certificate_map]
+    must_contain: [app.example.com]
+    max_cost: 10

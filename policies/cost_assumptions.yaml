@@ -15,6 +15,19 @@ free_types:
   - google_sql_user
   - google_compute_address
   - google_compute_router
+  - google_compute_region_network_endpoint_group
+  - google_compute_url_map
+  - google_compute_target_http_proxy
+  - google_compute_target_https_proxy
+  - google_compute_managed_ssl_certificate
+  - google_certificate_manager_dns_authorization
+  - google_certificate_manager_certificate_map
+  - google_certificate_manager_certificate_map_entry
+  - google_cloudfunctions2_function_iam_member
+  - google_storage_bucket_object
+  - google_compute_ha_vpn_gateway
+  - google_compute_router_interface
+  - google_compute_router_peer
   - google_dns_record_set
   - google_service_account_iam_member
   - google_storage_bucket_iam_member
@@ -34,6 +47,14 @@ free_types:
   - random_password
   - random_id
 resources:
+  google_compute_global_forwarding_rule: {low: 18, high: 25, always_on: true, note: "external load balancer forwarding rule; traffic is billed extra"}
+  google_compute_backend_service: {low: 0, high: 2, always_on: false, note: "no hourly charge; data processing billed per GB"}
+  google_certificate_manager_certificate: {low: 0, high: 1, always_on: false, note: "public managed certificates are free; private CA certificates are not"}
+  google_spanner_instance: {low: 65, high: 100, always_on: true, note: "100 processing units, billed per hour plus storage; the smallest Spanner size"}
+  google_spanner_database: {low: 0, high: 5, always_on: false, note: "storage and backups"}
+  google_cloudfunctions2_function: {low: 0, high: 5, always_on: false, note: "scales to zero; the free tier covers light use"}
+  google_compute_vpn_tunnel: {low: 36, high: 50, always_on: true, note: "per tunnel per hour (about USD 0.05); an HA pair uses 2 to 4 tunnels"}
+  google_filestore_instance: {low: 160, high: 215, always_on: true, note: "Basic HDD starts at 1 TiB, billed per GB-month"}
   google_workflows_workflow: {low: 0, high: 1, note: "pay per step; the first 5,000 internal steps a month are free"}
   google_cloud_tasks_queue: {low: 0, high: 1, note: "first 1 million operations a month are free"}
   google_eventarc_trigger: {low: 0, high: 1, note: "events are billed by the source and destination service"}

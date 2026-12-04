@@ -11,7 +11,7 @@ locals {
 }
 
 resource "google_project_service" "ui_apis" {
-  for_each           = toset(["compute.googleapis.com", "iap.googleapis.com", "storage.googleapis.com", "cloudbilling.googleapis.com"])
+  for_each           = toset(["compute.googleapis.com", "iap.googleapis.com", "storage.googleapis.com", "cloudbilling.googleapis.com", "cloudasset.googleapis.com"])
   project            = var.project_id
   service            = each.key
   disable_on_destroy = false
@@ -129,6 +129,10 @@ resource "google_cloud_run_v2_service" "ui" {
       env {
         name  = "AGENTOPS_MAX_MONTHLY_USD"
         value = tostring(var.ui_max_monthly_usd)
+      }
+      env {
+        name  = "AGENTOPS_MAX_MONTHLY_INR"
+        value = tostring(var.ui_max_monthly_inr)
       }
       env {
         name  = "AGENTOPS_ALLOWED_REGIONS"
@@ -296,4 +300,10 @@ variable "ui_daily_designs" {
   description = "Designs one person may start in 24 hours. Each design calls Gemini, so this limits model spend."
   type        = number
   default     = 100
+}
+
+variable "ui_max_monthly_inr" {
+  description = "Monthly worst-case cost cap for one design, in rupees. Converted to USD with the live rate. 0 means use ui_max_monthly_usd instead."
+  type        = number
+  default     = 25000
 }

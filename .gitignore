@@ -11,3 +11,8 @@ tfplan
 *.tfplan
 
 evals/results/
+
+# local only: unzipped icon pack and working documents
+platform/ui/
+SS.docx
+~$*.docx

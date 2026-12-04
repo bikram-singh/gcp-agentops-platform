@@ -301,11 +301,59 @@ def tested(request: Request) -> dict:
 
 @router.get("/api/runs/{run_id}/diagram")
 def run_diagram(run_id: str, request: Request) -> dict:
-    """The architecture of one run as a graph (nodes by layer, edges where one resource references another)."""
+    """The architecture of one run as a graph: nodes by layer, edges where one resource references another, indicative cost
+    per resource, and the built-in security findings."""
     _guard(request)
     from agents.common.diagram import build_graph
+    from agents.finops.tools import _estimate
+    from agents.security_reviewer.rules import quick_findings
 
-    return build_graph(_run_dir(run_id))
+    d = _run_dir(run_id)
+    costs: dict = {}
+    findings: list = []
+    try:
+        costs = {i["resource"]: (i["low"], i["high"]) for i in _estimate(run_id, False).get("items", [])}
+    except Exception:  # noqa: BLE001 - a diagram without costs is still useful
+        pass
+    try:
+        findings = quick_findings(d)
+    except Exception:  # noqa: BLE001
+        pass
+    return build_graph(d, costs, findings)
+
+
+@router.get("/api/orphans")
+def orphans(request: Request) -> dict:
+    """The result of the last leftover-resource scan (nightly, or from the Delete tab)."""
+    _guard(request)
+    from agents.deployer.orphans import last_scan
+
+    return last_scan()
+
+
+@router.post("/api/actions/orphans/scan")
+def orphans_scan(request: Request) -> dict:
+    """Scan the sandbox now for resources labelled with a run that is no longer deployed."""
+    who = _guard(request)
+    if _LOCK.locked():
+        raise HTTPException(409, "Another job is still running. Wait for it to finish.")
+    from agents.deployer.orphans import scan
+
+    with _LOCK:
+        hosting.set_actor(who)
+        try:
+            return scan()
+        finally:
+            hosting.set_actor(None)
+
+
+@router.get("/api/fx")
+def fx(request: Request) -> dict:
+    """Live USD to INR rate (cached for 12 hours). rate is null when none is known."""
+    _guard(request)
+    from agents.common.fx import usd_inr
+
+    return usd_inr()
 
 
 @router.get("/api/runs/{run_id}/timeline")
@@ -585,3 +633,6 @@ def start_reaper() -> None:
     """Called when the server starts (hosted, always-on). Local runs have auto-delete off by default."""
     if actions_enabled():
         reaper.start(_LOCK)
+        from agents.deployer import orphans
+
+        orphans.start(_LOCK)

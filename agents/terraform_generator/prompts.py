@@ -22,7 +22,7 @@ Rules:
 - Enable needed APIs with google_project_service (disable_on_destroy = false). Use only these exact service names:
   compute, container, run, cloudscheduler, sqladmin, servicenetworking, vpcaccess, storage, pubsub, bigquery,
   artifactregistry, secretmanager, cloudkms, iam, iamcredentials, dns, logging, monitoring, cloudresourcemanager,
-  serviceusage, cloudbuild, aiplatform, eventarc, workflows, cloudfunctions, redis, firestore, each written as
+  serviceusage, cloudbuild, aiplatform, eventarc, workflows, cloudfunctions, redis, firestore, certificatemanager, spanner, file, each written as
   <name>.googleapis.com. Cloud KMS is cloudkms.googleapis.com (never kms.googleapis.com).
 - Cloud KMS key rings and crypto keys can never be deleted in GCP, so a fixed name fails with "already exists" on the
   next deployment. Add a random_id (byte_length = 2) and append its hex to every key ring name, for example
@@ -48,14 +48,54 @@ Rules:
   id (a custom VPC in the same file, never "default"), connect_mode = "DIRECT_PEERING", auth_enabled = true,
   transit_encryption_mode = "SERVER_AUTHENTICATION" and deletion_protection = false. Enable redis.googleapis.com and
   compute.googleapis.com. It takes several minutes to create.
+- Load balancer in front of Cloud Run: google_compute_global_address, google_compute_region_network_endpoint_group
+  (network_endpoint_type = "SERVERLESS", cloud_run { service = <the service name attribute> }), google_compute_backend_service
+  (load_balancing_scheme = "EXTERNAL_MANAGED", protocol = "HTTPS", backend { group = <the NEG id> }, security_policy = the Cloud Armor
+  policy id), google_compute_url_map (default_service = the backend service id), google_compute_target_http_proxy, and
+  google_compute_global_forwarding_rule (load_balancing_scheme = "EXTERNAL_MANAGED", port_range = "80", ip_address = the global
+  address, target = the proxy id). Only when the request names a domain, serve HTTPS instead: add a google_certificate_manager_dns_authorization, a
+  managed google_certificate_manager_certificate, a google_certificate_manager_certificate_map with its map entry, and a
+  google_compute_target_https_proxy with certificate_map = "//certificatemanager.googleapis.com/${map.id}", port 443. Set the Cloud Run
+  service ingress to "INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER" and do NOT grant allUsers (so the balancer answers 403 until the owner
+  grants access; say that in README.md). Cloud Armor (google_compute_security_policy): a rule at priority 1000 with action
+  "deny(403)" and match { expr { expression = "evaluatePreconfiguredWaf('xss-v33-stable')" } }, and the default rule at priority
+  2147483647 with action "allow" and match { versioned_expr = "SRC_IPS_V1" config { src_ip_ranges = ["*"] } }. Enable compute and run.
+- Cloud Spanner: google_spanner_instance with config = "regional-<region>", display_name, processing_units = 100, and a
+  google_spanner_database with deletion_protection = false and its instance set by attribute. Enable spanner.googleapis.com.
+- Cloud Functions 2nd gen (google_cloudfunctions2_function): the source zip is built with the one allowed archive lookup,
+  data "archive_file" with type = "zip", output_path = "${path.module}/function-source.zip" and an inline source { content = "..."
+  filename = "main.py" } block plus a second one for requirements.txt containing functions-framework (never source_dir or source_file; main.py imports functions_framework and decorates the handler with @functions_framework.http), uploaded by a google_storage_bucket_object into a new bucket
+  (uniform_bucket_level_access = true, force_destroy = true). Set location = var.region and build_config { runtime = "python312", entry_point = "<handler>",
+  source { storage_source { bucket = the bucket name, object = the object name } } } and service_config { service_account_email = its own service account,
+  ingress_settings = "ALLOW_INTERNAL_ONLY", max_instance_count = 1, available_memory = "256M" }. Never allUsers. Enable cloudfunctions,
+  cloudbuild, artifactregistry, run, eventarc and storage. Add hashicorp/archive to required_providers when you use it.
+- HA VPN between two VPCs in the same project and region (the platform has no on-premises peer): two custom VPCs with subnets, a
+  google_compute_router in each (with a bgp block that sets asn, using different private ASNs, for example 64514 and 64515), a
+  google_compute_ha_vpn_gateway in each, and 2 google_compute_vpn_tunnel on each gateway (4 in total, each pointing at the other
+  gateway with peer_gcp_gateway, ike_version = 2 and a shared_secret taken from one random_password), then
+  google_compute_router_interface and google_compute_router_peer for each tunnel with link-local 169.254.x.x/30 addresses. If the request
+  asks for a single tunnel or no HA, use 1 tunnel on each side. Enable compute.
+- GKE Standard (only when the request says Standard or node pools): google_container_cluster with remove_default_node_pool = true
+  and initial_node_count = 1, private nodes, workload_identity_config, deletion_protection = var.deletion_protection, a subnet with
+  private_ip_google_access = true and secondary ranges; plus a separate google_container_node_pool with node_count = 1, management
+  { auto_repair = true auto_upgrade = true }, node_config { machine_type = "e2-medium", spot = true, service_account = its own service
+  account, oauth_scopes = ["https://www.googleapis.com/auth/cloud-platform"], workload_metadata_config { mode = "GKE_METADATA" } }.
+- Filestore (google_filestore_instance): tier = "BASIC_HDD", location = a zone of the region (for example "${var.region}-a"),
+  file_shares { name = "share1" capacity_gb = 1024 }, networks { network = the VPC name modes = ["MODE_IPV4"] }, and
+  deletion_protection_enabled = false. Needs a custom VPC. Enable file.googleapis.com and compute.googleapis.com. 1 TiB is the minimum.
+- Certificate Manager: google_certificate_manager_dns_authorization (domain), a managed google_certificate_manager_certificate
+  ({ managed { domains = [domain] dns_authorizations = [the authorization id] } }, location "global" by default), a
+  google_certificate_manager_certificate_map and a google_certificate_manager_certificate_map_entry (hostname = the domain,
+  certificates = [the certificate id]). Use the domain the request names, otherwise "example.com". Enable certificatemanager.googleapis.com.
+  A managed certificate stays PROVISIONING until the DNS record shown by the authorization exists; say so in README.md.
 - If write_terraform_files says the run_id was already deployed, call it again with the new run_id it suggests and use that
   run_id everywhere after.
-- GCP resources only. Providers: only hashicorp/google (and hashicorp/random if needed).
+- GCP resources only. Providers: only hashicorp/google (and hashicorp/random, or hashicorp/archive for a Cloud Function, if needed).
 - On every google_service_networking_connection set deletion_policy = "ABANDON" so destroying the stack does not fail
   while Cloud SQL's producer network is still being cleaned up.
 - Never use provisioner blocks, module blocks, null_resource, local_file or data "external".
 - Data sources: only these read-only lookups are allowed: google_storage_project_service_account, google_project,
-  google_client_config, google_compute_default_service_account, google_iam_policy. No other data blocks.
+  google_client_config, google_compute_default_service_account, google_iam_policy, and archive_file (inline source only, for Cloud Functions). No other data blocks.
 - Every variable except project_id must have a default, so the plan can run non-interactively.
 - Add variable "deletion_protection" (bool, default false) and use it for Cloud SQL and any resource with
   deletion protection, so sandbox test deployments can be destroyed.

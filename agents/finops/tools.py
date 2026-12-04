@@ -29,7 +29,7 @@ def design_region(directory: Path) -> str:
     return os.getenv("AGENTOPS_REGION", "asia-south1")
 
 
-def estimate_cost(run_id: str) -> dict:
+def _estimate(run_id: str, live_pricing: bool = True) -> dict:
     """Estimate indicative monthly cost (USD range) for a run's Terraform and flag cost drivers.
 
     Args:
@@ -68,7 +68,7 @@ def estimate_cost(run_id: str) -> dict:
                 note = f"tier {tier} (not in assumptions table, using generic range)"
         source = "estimate"
         live = spec.get("live")
-        if live and os.getenv("AGENTOPS_LIVE_PRICING", "true").lower() != "false":
+        if live and live_pricing and os.getenv("AGENTOPS_LIVE_PRICING", "true").lower() != "false":
             found = pricing.live_price(live, region)
             if found:
                 low, high, note = pricing.monthly_range(live, found)
@@ -95,3 +95,16 @@ def estimate_cost(run_id: str) -> dict:
         "live_priced": sum(1 for i in items if i["source"] == "live"),
         "disclaimer": assumptions["disclaimer"],
     }
+
+
+def estimate_cost(run_id: str) -> dict:
+    """Estimate indicative monthly cost (USD range) for a run's Terraform and flag cost drivers.
+
+    Args:
+        run_id: The run_id of the generated Terraform.
+
+    Returns:
+        dict with total_low, total_high, items, unpriced types, always_on resources, suggestions
+        and a disclaimer. Figures are assumptions, not live prices.
+    """
+    return _estimate(run_id, True)

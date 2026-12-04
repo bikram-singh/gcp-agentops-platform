@@ -40,11 +40,25 @@ ALLOWED_TYPES = {
     # Database and edge security
     "google_firestore_database", "google_compute_security_policy",
     "google_redis_instance",
+    # Load balancer in front of Cloud Run (serverless NEG), with Cloud Armor and certificates
+    "google_compute_region_network_endpoint_group", "google_compute_backend_service", "google_compute_url_map",
+    "google_compute_target_http_proxy", "google_compute_target_https_proxy", "google_compute_global_forwarding_rule",
+    "google_compute_managed_ssl_certificate",
+    "google_certificate_manager_dns_authorization", "google_certificate_manager_certificate",
+    "google_certificate_manager_certificate_map", "google_certificate_manager_certificate_map_entry",
+    # Spanner, Cloud Functions (2nd gen), Filestore
+    "google_spanner_instance", "google_spanner_database",
+    "google_cloudfunctions2_function", "google_cloudfunctions2_function_iam_member", "google_storage_bucket_object",
+    "google_filestore_instance",
+    # HA VPN between two VPCs
+    "google_compute_ha_vpn_gateway", "google_compute_vpn_tunnel", "google_compute_router_interface",
+    "google_compute_router_peer",
 }
 # Types whose provider default (or a careless setting) blocks `terraform destroy`; the sandbox must stay destroyable.
 DELETION_PROTECTED_TYPES = {
     "google_container_cluster", "google_bigquery_table", "google_cloud_run_v2_service",
-    "google_cloud_run_v2_job", "google_compute_instance", "google_redis_instance",
+    "google_cloud_run_v2_job", "google_compute_instance", "google_redis_instance", "google_spanner_database",
+    "google_filestore_instance",
 }
 PRIMITIVE_ROLES = {"roles/owner", "roles/editor"}
 # Google APIs that google_project_service may enable. A wrong name (for example kms.googleapis.com instead of
@@ -59,13 +73,13 @@ ALLOWED_APIS = {
     "cloudresourcemanager.googleapis.com", "serviceusage.googleapis.com", "cloudbuild.googleapis.com",
     "aiplatform.googleapis.com", "eventarc.googleapis.com", "workflows.googleapis.com",
     "cloudfunctions.googleapis.com", "redis.googleapis.com", "firestore.googleapis.com",
-    "cloudtasks.googleapis.com",
+    "cloudtasks.googleapis.com", "certificatemanager.googleapis.com", "spanner.googleapis.com", "file.googleapis.com",
 }
 # Read-only lookups (Terraform `data` blocks). They create nothing, so they are allowed and not counted as resources.
 # Typical use: the email of the Cloud Storage or Pub/Sub service agent, to grant it a role on a topic or key.
 ALLOWED_DATA_TYPES = {
     "google_storage_project_service_account", "google_project", "google_client_config",
-    "google_compute_default_service_account", "google_iam_policy",
+    "google_compute_default_service_account", "google_iam_policy", "archive_file",
 }
 
 
@@ -81,6 +95,9 @@ def allowed_regions() -> tuple[str, ...]:
 
 def _region_problem(after: dict, allowed: tuple[str, ...]) -> str | None:
     """The first location in a planned resource that is outside the allowed regions, or None."""
+    cfg = after.get("config")
+    if isinstance(cfg, str) and cfg.lower().startswith("regional-") and cfg.lower()[9:] not in allowed:  # Spanner
+        return f"config '{cfg}' is outside the allowed regions ({', '.join(allowed)})"
     for key in ("region", "location", "zone"):
         v = after.get(key)
         if not isinstance(v, str) or not v:
@@ -156,7 +173,8 @@ def evaluate_plan(plan: dict, cost_high: float, max_monthly_usd: float, project:
                     violations.append(f"{addr}: member must be a service account created in this plan")
             elif not str(member).startswith("serviceAccount:"):
                 violations.append(f"{addr}: member must be a service account, got '{member}'")
-        if rtype in DELETION_PROTECTED_TYPES and after.get("deletion_protection") is True:
+        if rtype in DELETION_PROTECTED_TYPES and (after.get("deletion_protection") is True
+                                                  or after.get("deletion_protection_enabled") is True):
             violations.append(f"{addr}: set deletion_protection = false so the sandbox can be destroyed")
         if rtype == "google_firestore_database" and after.get("deletion_policy") != "DELETE":
             violations.append(f"{addr}: set deletion_policy = \"DELETE\" so the sandbox can remove the database "

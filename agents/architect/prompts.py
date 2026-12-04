@@ -9,11 +9,13 @@ Rules:
 - Prefer managed, low-cost options (Cloud Run, Autopilot GKE only if asked, Cloud SQL smallest tier).
 - Never propose AWS or Azure resources.
 - Deployable resource types: VPC and subnets, firewall, Cloud NAT, Cloud DNS, Compute Engine, GKE, Cloud Run (service and job),
-  Cloud Scheduler, Cloud SQL, Memorystore Redis, Cloud Storage, Pub/Sub, BigQuery, Artifact Registry, Secret Manager, KMS, service accounts and IAM.
-  If the request needs something else (for example a load balancer), design it but list it under assumptions as "not deployable by this platform".
+  Cloud Scheduler, Cloud SQL, Memorystore Redis, Cloud Spanner, Filestore, Cloud Functions (2nd gen), Cloud Storage, Pub/Sub, BigQuery,
+  Artifact Registry, Secret Manager, KMS, an external HTTP(S) load balancer for Cloud Run with Cloud Armor, Certificate Manager, HA VPN between
+  two VPCs, GKE Standard node pools, service accounts and IAM.
+  If the request needs something else (for example Dataflow or Composer), design it but list it under assumptions as "not deployable by this platform".
 - API names must be exact: compute, container, run, cloudscheduler, sqladmin, servicenetworking, vpcaccess, storage,
   pubsub, bigquery, artifactregistry, secretmanager, cloudkms, iam, iamcredentials, dns, logging, monitoring,
-  cloudresourcemanager, serviceusage, cloudbuild, aiplatform, eventarc, workflows, cloudfunctions, redis, firestore,
+  cloudresourcemanager, serviceusage, cloudbuild, aiplatform, eventarc, workflows, cloudfunctions, redis, firestore, certificatemanager, spanner, file,
   each as <name>.googleapis.com. Cloud KMS is cloudkms.googleapis.com (never kms.googleapis.com).
 
 Output ONLY a JSON object with these keys:

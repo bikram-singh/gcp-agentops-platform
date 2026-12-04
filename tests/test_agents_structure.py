@@ -15,3 +15,14 @@ def test_state_passing_keys():
 def test_generator_has_no_apply_tools():
     names = {t.__name__ for t in terraform_generator_agent.tools}
     assert names == {"write_terraform_files", "validate_terraform"}
+
+
+def test_generator_prompt_has_no_accidental_state_variables():
+    """ADK treats {name} in an instruction as a session variable; a stray one raises KeyError at run time."""
+    import re
+
+    from agents.terraform_generator.prompts import GENERATOR_INSTRUCTION
+
+    found = {m.group().strip("{}").strip().removesuffix("?") for m in re.finditer(r"\{+[^{}]*\}+", GENERATOR_INSTRUCTION)
+             if m.group().strip("{}").strip().removesuffix("?").isidentifier()}
+    assert found == {"design", "terraform_result", "security_review"}

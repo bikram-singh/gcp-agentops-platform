@@ -36,7 +36,7 @@ def test_common_services_are_allowed():
 
 
 def test_load_balancer_and_other_unlisted_types_stay_blocked():
-    plan = {"resource_changes": [rc("lb", "google_compute_forwarding_rule"), rc("fn", "google_cloudfunctions2_function")]}
+    plan = {"resource_changes": [rc("lb", "google_compute_forwarding_rule"), rc("df", "google_dataflow_job")]}
     v = guard.evaluate_plan(plan, 10, 100)
     assert len(v) == 2 and all("allowlist" in x for x in v)
 
@@ -169,3 +169,191 @@ def test_firestore_and_workflow_rules(tmp_path):
     res = review(tmp_path, 'resource "google_firestore_database" "d" {\n name = "(default)"\n}\n'
                            'resource "google_workflows_workflow" "w" {\n name = "w"\n}\n')
     assert "FIRESTORE-DESTROY" in ids(res, "FAIL") and "RUNS-AS-DEFAULT-SA" in ids(res, "WARN")
+
+
+# ---- load balancer, Spanner, Functions, VPN, Filestore, GKE pools, Certificate Manager ----
+NEW_TYPES = {
+    "google_compute_region_network_endpoint_group", "google_compute_backend_service", "google_compute_url_map",
+    "google_compute_target_http_proxy", "google_compute_target_https_proxy", "google_compute_global_forwarding_rule",
+    "google_certificate_manager_certificate", "google_spanner_instance", "google_spanner_database",
+    "google_cloudfunctions2_function", "google_filestore_instance", "google_compute_ha_vpn_gateway",
+    "google_compute_vpn_tunnel", "google_compute_router_peer",
+}
+
+
+def test_new_types_are_allowed_and_priced():
+    assert NEW_TYPES <= guard.ALLOWED_TYPES
+
+
+def test_spanner_filestore_deletion_protection_and_region():
+    plan = {"resource_changes": [
+        rc("db", "google_spanner_database", {"deletion_protection": True}),
+        rc("fs", "google_filestore_instance", {"deletion_protection_enabled": True, "location": "asia-south1-a"}),
+        rc("sp", "google_spanner_instance", {"config": "regional-us-central1"}),
+    ]}
+    v = guard.evaluate_plan(plan, 10, 500, regions=("asia-south1",))
+    assert sum("deletion_protection" in x for x in v) == 2
+    assert any("config 'regional-us-central1'" in x for x in v)
+
+
+def test_certificatemanager_spanner_file_apis_are_known():
+    for a in ("certificatemanager.googleapis.com", "spanner.googleapis.com", "file.googleapis.com"):
+        assert a in guard.ALLOWED_APIS
+
+
+def test_archive_file_is_an_allowed_lookup():
+    plan = {"resource_changes": [{"address": "data.archive_file.src", "type": "archive_file", "mode": "data",
+                                  "change": {"actions": ["read"], "after": {}}}]}
+    assert guard.evaluate_plan(plan, 0, 100) == []
+
+
+def test_archive_file_must_be_inline_and_relative(tmp_path):
+    bad = 'data "archive_file" "s" {\n type = "zip"\n source_dir = "/etc"\n output_path = "/tmp/x.zip"\n}\n'
+    r = review(tmp_path, bad)
+    assert {"ARCHIVE-LOCAL", "ARCHIVE-PATH"} <= ids(r, "FAIL")
+
+
+def test_archive_provider_allowed(tmp_path):
+    ok = 'terraform {\n required_providers {\n  archive = { source = "hashicorp/archive" }\n }\n}\n'
+    assert "PROVIDER-ALLOWLIST" not in ids(review(tmp_path, ok))
+
+
+def test_lb_armor_rules(tmp_path):
+    tf = '''
+resource "google_compute_backend_service" "b" {
+  name = "b-${random_id.suffix.hex}"
+}
+resource "google_compute_global_forwarding_rule" "f" {
+  name = "f-${random_id.suffix.hex}"
+  port_range = "80"
+}
+resource "google_compute_security_policy" "p" {
+  name = "p-${random_id.suffix.hex}"
+}
+'''
+    assert {"LB-ARMOR", "LB-HTTP", "ARMOR-DEFAULT", "ARMOR-WAF"} <= ids(review(tmp_path, tf), "WARN")
+
+
+def test_spanner_database_must_not_have_protection(tmp_path):
+    tf = 'resource "google_spanner_database" "d" {\n name = "d-${random_id.suffix.hex}"\n}\n'
+    assert "SPANNER-DESTROY" in ids(review(tmp_path, tf), "FAIL")
+    ok = 'resource "google_spanner_database" "d" {\n name = "d-${random_id.suffix.hex}"\n deletion_protection = false\n}\n'
+    assert "SPANNER-DESTROY" not in ids(review(tmp_path, ok))
+
+
+def test_function_rules(tmp_path):
+    tf = '''
+resource "google_cloudfunctions2_function" "f" {
+  name = "f-${random_id.suffix.hex}"
+  service_config {
+    max_instance_count = 1
+  }
+}
+resource "google_cloudfunctions2_function_iam_member" "pub" {
+  member = "allUsers"
+  role = "roles/cloudfunctions.invoker"
+}
+'''
+    r = review(tmp_path, tf)
+    assert "FUNC-PUBLIC" in ids(r, "FAIL")
+    assert {"FUNC-DEFAULT-SA", "FUNC-INGRESS"} <= ids(r, "WARN")
+
+
+def test_filestore_and_vpn_rules(tmp_path):
+    tf = '''
+resource "google_filestore_instance" "fs" {
+  name = "fs-${random_id.suffix.hex}"
+}
+resource "google_compute_ha_vpn_gateway" "g" {
+  name = "g-${random_id.suffix.hex}"
+}
+resource "google_compute_vpn_tunnel" "t" {
+  name = "t-${random_id.suffix.hex}"
+  ike_version = 1
+  shared_secret = "hunter2hunter2"
+}
+'''
+    r = review(tmp_path, tf)
+    assert {"FILESTORE-NETWORK", "VPN-NETWORK", "HARDCODED-SECRET"} <= ids(r, "FAIL")
+    assert "VPN-IKE" in ids(r, "WARN")
+
+
+def test_gke_node_pool_hardening_warns(tmp_path):
+    tf = 'resource "google_container_node_pool" "np" {\n name = "np-${random_id.suffix.hex}"\n node_count = 5\n}\n'
+    assert {"GKE-POOL-MGMT", "GKE-POOL-METADATA", "GKE-POOL-SIZE"} <= ids(review(tmp_path, tf), "WARN")
+
+
+def test_new_prices_cover_hourly_resources():
+    data = yaml.safe_load(open(ASSUMPTIONS, encoding="utf-8"))
+    for t in ("google_spanner_instance", "google_filestore_instance", "google_compute_vpn_tunnel",
+              "google_compute_global_forwarding_rule"):
+        assert data["resources"][t]["always_on"] is True
+
+
+def test_well_formed_new_resources_pass_every_fail_rule(tmp_path):
+    tf = '''
+resource "random_id" "suffix" { byte_length = 2 }
+resource "google_compute_security_policy" "p" {
+  name = "p-${random_id.suffix.hex}"
+  rule {
+    priority = 1000
+    action = "deny(403)"
+    match { expr { expression = "evaluatePreconfiguredWaf('xss-v33-stable')" } }
+  }
+  rule {
+    priority = 2147483647
+    action = "allow"
+    match {
+      versioned_expr = "SRC_IPS_V1"
+      config { src_ip_ranges = ["*"] }
+    }
+  }
+}
+resource "google_cloud_run_v2_service" "svc" {
+  name = "svc-${random_id.suffix.hex}"
+  ingress = "INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER"
+}
+resource "google_compute_region_network_endpoint_group" "neg" {
+  name = "neg-${random_id.suffix.hex}"
+  network_endpoint_type = "SERVERLESS"
+}
+resource "google_compute_backend_service" "b" {
+  name = "b-${random_id.suffix.hex}"
+  security_policy = google_compute_security_policy.p.id
+}
+resource "google_spanner_database" "d" {
+  name = "d-${random_id.suffix.hex}"
+  deletion_protection = false
+}
+resource "google_filestore_instance" "fs" {
+  name = "fs-${random_id.suffix.hex}"
+  deletion_protection_enabled = false
+  networks {
+    network = google_compute_network.v.name
+    modes = ["MODE_IPV4"]
+  }
+}
+resource "google_compute_ha_vpn_gateway" "g" {
+  name = "g-${random_id.suffix.hex}"
+  network = google_compute_network.v.id
+}
+resource "google_container_node_pool" "np" {
+  name = "np-${random_id.suffix.hex}"
+  node_count = 1
+  management {
+    auto_repair = true
+    auto_upgrade = true
+  }
+  node_config {
+    service_account = "x"
+    workload_metadata_config { mode = "GKE_METADATA" }
+  }
+}
+'''
+    r = review(tmp_path, tf)
+    bad = [f for f in r["findings"] if f["severity"] == "FAIL" and f["rule"] in {
+        "LB-ARMOR", "ARMOR-DEFAULT", "ARMOR-WAF", "SPANNER-DESTROY", "FILESTORE-NETWORK", "FILESTORE-DESTROY", "VPN-NETWORK",
+        "GKE-POOL-MGMT", "UNIQUE-NAME"}]
+    assert bad == []
+    warn = ids(r, "WARN")
+    assert not ({"LB-ARMOR", "ARMOR-DEFAULT", "ARMOR-WAF", "GKE-POOL-MGMT", "GKE-POOL-METADATA", "GKE-POOL-SIZE"} & warn)

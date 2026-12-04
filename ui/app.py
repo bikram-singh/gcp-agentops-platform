@@ -66,6 +66,13 @@ PAGE = r"""<!doctype html>
  .hero .in{max-width:1040px;margin:0 auto;display:flex;gap:1rem;align-items:center}
  .logo{width:60px;height:60px;border-radius:16px;background:#fff;display:grid;place-items:center;flex:none;box-shadow:0 4px 14px rgba(0,0,0,.2)}
  .dg{width:100%;height:auto;display:block;margin:.4rem 0}
+ .dgtool{display:flex;justify-content:flex-end}
+ .dgdet{margin:.3rem 0;padding:.6rem .8rem;border:1px solid #dfe5f1;border-radius:10px;background:#f8faff}
+ .dgdet:empty{display:none}.dgdt{font-weight:700}.dgdet table{margin:.3rem 0;width:auto}.dgdet td{padding:.1rem .8rem .1rem 0;border:0;font-size:.85rem}.dgdet td.k{color:#5b6b82}
+ .dgf{font-size:.85rem;margin-top:.25rem}.dgf.bad{color:#b3261e}.dgf.warn{color:#8a5a00}
+ .archcard{border:1px solid #dfe5f1;border-radius:12px;padding:.8rem 1rem;margin:.8rem 0;background:#fff}
+ .archhead{display:flex;justify-content:space-between;align-items:center;gap:.6rem}
+ .archreq{margin:.4rem 0 .1rem;color:#43506a;font-size:.92rem}.archmeta{margin:.1rem 0 .4rem}.mono{font-family:ui-monospace,Consolas,monospace;font-weight:700}
  .dg text{font-family:inherit}
  .logo img{width:44px;height:44px;display:block}
  .hero h1{margin:0;font-size:1.75rem;letter-spacing:-.02em}
@@ -205,7 +212,7 @@ PAGE = r"""<!doctype html>
  <div id="qdetail" style="display:none"></div>
 </div>
 <div id="livebanner" class="livebanner" style="display:none"></div>
-<div class="tabs"><button id="tabD" class="tab on">Design</button><button id="tabY" class="tab">Deploy</button><button id="tabX" class="tab">Delete resources <span id="tdcount"></span></button><button id="tabA" class="tab">Audit</button></div>
+<div class="tabs"><button id="tabD" class="tab on">Design</button><button id="tabR" class="tab">Architecture <span id="tacount"></span></button><button id="tabY" class="tab">Deploy</button><button id="tabX" class="tab">Delete resources <span id="tdcount"></span></button><button id="tabA" class="tab">Audit</button></div>
 <div id="pane1">
 <div class="card" id="work"></div>
 <div id="out"></div>
@@ -215,12 +222,25 @@ PAGE = r"""<!doctype html>
 <table><thead><tr><th>Run</th><th>Status</th><th>Resources</th><th>Cost / month</th><th></th></tr></thead><tbody id="runs"></tbody></table>
 </details>
 </div>
+<div id="pane4" style="display:none">
+<div class="card">
+<h2>Architecture</h2>
+<p class="note" style="margin:.1rem 0 0">One diagram for each run that is live in the sandbox, with the request you gave. When a run is deleted, its diagram goes with it.</p>
+<div id="archlist"></div>
+</div>
+</div>
 <div id="pane2" style="display:none">
 <div class="card">
 <h2>Deployed runs</h2>
 <p class="note" style="margin:.1rem 0 0">Delete resources removes everything that run created in the sandbox project. Do it the same day for anything with an always-on cost.</p>
 <div class="bar"><span id="status2" class="note"></span></div>
 <table><thead><tr><th>Run</th><th>Resources</th><th>Cost / month</th><th>Actions</th></tr></thead><tbody id="tdruns"></tbody></table>
+</div>
+<div class="card">
+<h2>Leftover resources</h2>
+<p class="note" style="margin:.1rem 0 0">Every resource a run creates is labelled with its run id. A nightly scan lists anything in the sandbox that carries a label from a run that is no longer deployed. It only reports, it never deletes.</p>
+<div class="bar"><button id="orphscan" class="secondary">Check now</button><span id="orphnote" class="note"></span></div>
+<table id="orphtable" style="display:none"><thead><tr><th>Run</th><th>Type</th><th>Name</th><th>Location</th></tr></thead><tbody id="orphrows"></tbody></table>
 </div>
 <div id="out2"></div>
 </div>
@@ -232,6 +252,7 @@ PAGE = r"""<!doctype html>
 <table><thead><tr><th>Time</th><th>Who</th><th>Action</th><th>Run</th><th>Details</th></tr></thead><tbody id="auditrows"></tbody></table>
 </div>
 </div>
+<p id="fxnote" class="note" style="text-align:center;margin:1.2rem 0"></p>
 <script>
 const H={'Content-Type':'application/json','X-AgentOps-Action':'1'};
 const $=id=>document.getElementById(id);
@@ -250,6 +271,13 @@ const EXAMPLES=[
  ['Artifact Registry','A private Docker Artifact Registry repository in asia-south1 with a service account that can only pull images.'],
  ['Tasks + Firestore','A Cloud Tasks queue and a Firestore database in asia-south1.'],
  ['Memorystore Redis','A private Memorystore Redis Basic 1 GB instance in asia-south1 on a new custom VPC with AUTH and in-transit encryption enabled, deletion protection off.'],
+ ['Load balancer + Armor','An external HTTP load balancer in front of a private Cloud Run service in asia-south1, with a Cloud Armor policy that blocks cross-site scripting attacks.'],
+ ['Cloud Spanner','A Cloud Spanner regional instance with 100 processing units and one database in asia-south1.'],
+ ['Cloud Function','A 2nd generation Cloud Function in asia-south1 written in Python that returns a greeting, with ingress internal only and its own service account.'],
+ ['HA VPN','An HA VPN between two new custom VPCs in asia-south1, each with a Cloud Router, using BGP.'],
+ ['GKE Standard','A private GKE Standard cluster in asia-south1 with one spot e2-medium node pool, Workload Identity and its own subnet with secondary ranges.'],
+ ['Filestore','A Filestore Basic HDD 1 TiB share in asia-south1 on a new custom VPC.'],
+ ['Certificate Manager','A Certificate Manager managed certificate for app.example.com with a DNS authorization and a certificate map.'],
  ['Workflow','A Cloud Workflows workflow in asia-south1 that runs as its own service account.'],
  ['Alerts + logs','A log sink to a new BigQuery dataset and a monitoring email notification channel with an alert policy, in asia-south1.'],
  ['Private DNS','A private Cloud DNS zone for internal.example.com attached to a new custom VPC with an A record.'],
@@ -319,15 +347,15 @@ function runCell(run,withItems){
   if(withItems&&run.items&&run.items.length)d.append(itemsEl(run));
   return d;
 }
-function costText(run){return run&&run.cost?('USD '+run.cost.low+'-'+run.cost.high+' (cap '+run.cost.cap+')'):'';}
-function showTab(n,noRender){S.tab=n;$('pane1').style.display=(n==='delete'||n==='audit')?'none':'block';$('pane2').style.display=n==='delete'?'block':'none';$('pane3').style.display=n==='audit'?'block':'none';
-  $('tabD').className='tab'+(n==='design'?' on':'');$('tabY').className='tab'+(n==='deploy'?' on':'');$('tabX').className='tab'+(n==='delete'?' on':'');$('tabA').className='tab'+(n==='audit'?' on':'');
-  if(n==='audit')loadAudit();if(!noRender)render();}
+function costText(run){return run&&run.cost?('USD '+run.cost.low+'-'+run.cost.high+' (cap USD '+run.cost.cap+')'):'';}
+function showTab(n,noRender){S.tab=n;$('pane1').style.display=(n==='delete'||n==='audit'||n==='arch')?'none':'block';$('pane2').style.display=n==='delete'?'block':'none';$('pane3').style.display=n==='audit'?'block':'none';$('pane4').style.display=n==='arch'?'block':'none';
+  $('tabD').className='tab'+(n==='design'?' on':'');$('tabR').className='tab'+(n==='arch'?' on':'');$('tabY').className='tab'+(n==='deploy'?' on':'');$('tabX').className='tab'+(n==='delete'?' on':'');$('tabA').className='tab'+(n==='audit'?' on':'');
+  if(n==='audit')loadAudit();if(n==='arch')renderArch();if(n==='delete')loadOrph();if(!noRender)render();}
 $('rmfin').onclick=removeFinished;
-$('tabD').onclick=()=>showTab('design');$('tabY').onclick=()=>showTab('deploy');$('tabX').onclick=()=>showTab('delete');$('tabA').onclick=()=>showTab('audit');
+$('tabD').onclick=()=>showTab('design');$('tabR').onclick=()=>showTab('arch');$('tabY').onclick=()=>showTab('deploy');$('tabX').onclick=()=>showTab('delete');$('tabA').onclick=()=>showTab('audit');
 const DEPLOY_VIEWS=['planned','approved','deploying','applied','partial','deleting','destroyed'];
 function tabOf(v){return DEPLOY_VIEWS.indexOf(v)>=0?'deploy':'design';}
-function autoTab(){if(S.tab==='delete'||S.tab==='audit')return;showTab(tabOf(view()),true);}
+function autoTab(){if(S.tab==='delete'||S.tab==='audit'||S.tab==='arch')return;showTab(tabOf(view()),true);}
 
 function designState(steps,finished){
   let a='todo',t='todo',sc='todo',f='todo';
@@ -447,15 +475,18 @@ function timelineEl(r){
 }
 
 const DGC={edge:['#fdecea','#d9534f'],compute:['#e7f0fe','#4a7de0'],flow:['#fff4dc','#d99a1f'],data:['#e4f5ea','#3d9a5f'],network:['#eceff4','#6b7b93'],identity:['#f1e9fb','#8a5fc9'],ops:['#f4f4dd','#9a9a3a'],other:['#eeeeee','#888888']};
+const DGFONT='Inter,Segoe UI,Arial,sans-serif';
 function svgEl(t,a,txt){const n=document.createElementNS('http://www.w3.org/2000/svg',t);for(const k in (a||{}))n.setAttribute(k,a[k]);if(txt!=null)n.textContent=txt;return n;}
-function drawDiagram(g){
-  const W=760,NW=172,NH=48,GX=18,GY=16,PAD=14,PER=Math.max(1,Math.floor((W-2*PAD+GX)/(NW+GX)));
+function usdRange(c){if(!c)return '';const a=Math.round(c.low),b=Math.round(c.high);return a===b?'USD '+b+' a month':'USD '+a+'-'+b+' a month';}
+function drawDiagram(g,o){
+  o=o||{};
+  const W=760,NW=172,NH=58,GX=18,GY=16,PAD=14,PER=Math.max(1,Math.floor((W-2*PAD+GX)/(NW+GX)));
   const byL={};for(const L of g.layers)byL[L.id]=g.nodes.filter(n=>n.layer===L.id);
   const nb={};for(const n of g.nodes)nb[n.id]=[];for(const e of g.edges){if(nb[e.from]&&nb[e.to]){nb[e.from].push(e.to);nb[e.to].push(e.from);}}
   const rank={};const setRank=()=>{for(const id in byL)byL[id].forEach((n,i)=>{rank[n.id]=(i+.5)/byL[id].length;});};setRank();
-  for(let pass=0;pass<4;pass++){for(const id in byL){const bc=n=>{const m=nb[n.id].filter(o=>o!==n.id);return m.length?m.reduce((s,o)=>s+(rank[o]||.5),0)/m.length:rank[n.id];};
+  for(let pass=0;pass<4;pass++){for(const id in byL){const bc=n=>{const m=nb[n.id];return m.length?m.reduce((s,q)=>s+(rank[q]||.5),0)/m.length:rank[n.id];};
     byL[id].sort((a,b)=>bc(a)-bc(b));}setRank();}
-  let y=8;const pos={};const bands=[];
+  let y=34;const pos={};const bands=[];
   for(const L of g.layers){
     const ns=byL[L.id];if(!ns||!ns.length)continue;
     const rows=Math.ceil(ns.length/PER),top=y,h=26+rows*(NH+GY)+4;
@@ -463,34 +494,71 @@ function drawDiagram(g){
       pos[n.id]={x:(W-rowW)/2+c*(NW+GX),y:top+26+r*(NH+GY),n};});
     bands.push({L,top,h});y+=h+10;
   }
+  const H=y+2;
+  const svg=svgEl('svg',{viewBox:'0 0 '+W+' '+H,class:'dg',role:'img','aria-label':'Architecture diagram'});
+  const defs=svgEl('defs');const mk=svgEl('marker',{id:'dgarrow',viewBox:'0 0 10 10',refX:'9',refY:'5',markerWidth:'7',markerHeight:'7',orient:'auto-start-reverse'});
+  mk.append(svgEl('path',{d:'M0,0 L10,5 L0,10 z',fill:'#8a94a6'}));defs.append(mk);svg.append(defs);
+  svg.append(svgEl('rect',{x:1,y:1,width:W-2,height:H-2,rx:12,fill:'none',stroke:'#9aa7bd','stroke-width':'1.3','stroke-dasharray':'6 4'}));
+  svg.append(svgEl('text',{x:14,y:21,'font-size':'11.5','font-weight':'700',fill:'#5b6b82'},'GOOGLE CLOUD  ·  '+(o.project||'sandbox project')+((g.regions||[]).length?'  ·  '+g.regions.join(', '):'')));
+  for(const b of bands){const c=DGC[b.L.id]||DGC.other;
+    svg.append(svgEl('rect',{x:10,y:b.top,width:W-20,height:b.h,rx:10,fill:c[0],opacity:'.45'}));
+    svg.append(svgEl('text',{x:22,y:b.top+17,'font-size':'11','font-weight':'700',fill:c[1]},b.L.label.toUpperCase()));}
   const portN={};for(const e of g.edges){if(!pos[e.from]||!pos[e.to])continue;const down=pos[e.from].y<pos[e.to].y;
     (portN[e.from+(down?'|b':'|t')]=portN[e.from+(down?'|b':'|t')]||[]).push(e);(portN[e.to+(down?'|t':'|b')]=portN[e.to+(down?'|t':'|b')]||[]).push(e);}
   const portX=(id,side,e)=>{const l=portN[id+'|'+side]||[e],k=Math.max(0,l.indexOf(e)),p=pos[id];return p.x+NW*(k+1)/(l.length+1);};
-  const svg=svgEl('svg',{viewBox:'0 0 '+W+' '+y,class:'dg',role:'img','aria-label':'Architecture diagram'});
-  const defs=svgEl('defs');const mk=svgEl('marker',{id:'dgarrow',viewBox:'0 0 10 10',refX:'9',refY:'5',markerWidth:'7',markerHeight:'7',orient:'auto-start-reverse'});
-  mk.append(svgEl('path',{d:'M0,0 L10,5 L0,10 z',fill:'#8a94a6'}));defs.append(mk);svg.append(defs);
-  for(const b of bands){const c=DGC[b.L.id]||DGC.other;
-    svg.append(svgEl('rect',{x:4,y:b.top,width:W-8,height:b.h,rx:10,fill:c[0],opacity:'.45'}));
-    svg.append(svgEl('text',{x:16,y:b.top+17,'font-size':'11','font-weight':'700',fill:c[1]},b.L.label.toUpperCase()));}
-  for(const e of g.edges){const a=pos[e.from],b=pos[e.to];if(!a||!b)continue;
-    let d;
+  for(const e of g.edges){const a=pos[e.from],b=pos[e.to];if(!a||!b)continue;let d;
     if(Math.abs(a.y-b.y)<2){const left=a.x<b.x;const x1=left?a.x+NW:a.x,x2=left?b.x:b.x+NW,cy=a.y+NH/2;d='M'+x1+','+cy+' L'+x2+','+cy;}
     else{const down=a.y<b.y;const y1=down?a.y+NH:a.y,y2=down?b.y:b.y+NH,m=(y1+y2)/2,ax=portX(e.from,down?'b':'t',e),bx=portX(e.to,down?'t':'b',e);d='M'+ax+','+y1+' C'+ax+','+m+' '+bx+','+m+' '+bx+','+y2;}
     svg.append(svgEl('path',{d,fill:'none',stroke:'#8a94a6','stroke-width':'1.3',opacity:'.6','marker-end':'url(#dgarrow)','data-f':e.from,'data-t':e.to,class:'dge'}));}
+  const boxes={};
   for(const id in pos){const p=pos[id],n=p.n,c=DGC[n.layer]||DGC.other;
     const gx=svgEl('g');gx.append(svgEl('title',null,n.kind+' '+n.name));
-    gx.append(svgEl('rect',{x:p.x,y:p.y,width:NW,height:NH,rx:8,fill:'#fff',stroke:c[1],'stroke-width':'1.5'}));
-    gx.append(svgEl('rect',{x:p.x,y:p.y,width:5,height:NH,rx:2,fill:c[1]}));
+    const frame=svgEl('rect',{x:p.x,y:p.y,width:NW,height:NH,rx:8,fill:'#fff',stroke:c[1],'stroke-width':'1.5'});boxes[id]=frame;
+    gx.append(frame,svgEl('rect',{x:p.x,y:p.y,width:5,height:NH,rx:2,fill:c[1]}));
     const tx=n.icon?p.x+46:p.x+14,max=n.icon?17:21;
     if(n.icon)gx.append(svgEl('image',{href:'/assets/icons/'+n.icon+'.svg',x:p.x+12,y:p.y+(NH-26)/2,width:26,height:26}));
-    const nm=n.name.length>max?n.name.slice(0,max-1)+'\u2026':n.name;
-    gx.append(svgEl('text',{x:tx,y:p.y+20,'font-size':'12','font-weight':'700',fill:'#1b2a41'},nm));
-    gx.append(svgEl('text',{x:tx,y:p.y+36,'font-size':'10.5',fill:'#5b6b82'},n.kind));
-    gx.style.cursor='default';
+    const nm=n.name.length>max?n.name.slice(0,max-1)+'…':n.name;
+    gx.append(svgEl('text',{x:tx,y:p.y+21,'font-size':'12','font-weight':'700',fill:'#1b2a41'},nm));
+    gx.append(svgEl('text',{x:tx,y:p.y+37,'font-size':'10.5',fill:'#5b6b82'},n.kind));
+    if(n.cost)gx.append(svgEl('text',{x:tx,y:p.y+51,'font-size':'10',fill:'#2a5bd7'},usdRange(n.cost)));
+    const fl=(n.findings||[]).filter(f=>f.severity==='FAIL'||f.severity==='WARN');
+    if(fl.length){const bad=fl.some(f=>f.severity==='FAIL');gx.append(svgEl('circle',{cx:p.x+NW-13,cy:p.y+13,r:8,fill:bad?'#d9534f':'#e0a21b'}));
+      gx.append(svgEl('text',{x:p.x+NW-13,y:p.y+17,'font-size':'11','font-weight':'700',fill:'#fff','text-anchor':'middle'},String(fl.length)));}
+    if(o.live)gx.append(svgEl('circle',{cx:p.x+NW-13,cy:p.y+30,r:4.5,fill:'#2e9e5b'}));
+    gx.style.cursor='pointer';
     gx.onmouseenter=()=>{svg.querySelectorAll('.dge').forEach(q=>{const on=q.getAttribute('data-f')===id||q.getAttribute('data-t')===id;q.setAttribute('opacity',on?'1':'.07');q.setAttribute('stroke-width',on?'2':'1.3');q.setAttribute('stroke',on?'#2a5bd7':'#8a94a6');});};
     gx.onmouseleave=()=>{svg.querySelectorAll('.dge').forEach(q=>{q.setAttribute('opacity','.6');q.setAttribute('stroke-width','1.3');q.setAttribute('stroke','#8a94a6');});};
+    gx.onclick=()=>{for(const k in boxes)boxes[k].setAttribute('stroke-width',k===id?'3':'1.5');if(o.onSelect)o.onSelect(n);};
     svg.append(gx);}
   return svg;
+}
+function detailEl(n){
+  const d=el('div','dgdet');
+  d.append(el('div','dgdt',n.name+'  ·  '+n.kind));
+  if(n.cost)d.append(el('div','note',usdRange(n.cost)+' (indicative)'));
+  const keys=Object.keys(n.attrs||{});
+  if(keys.length){const t=document.createElement('table');for(const k of keys){const r=document.createElement('tr');r.append(el('td','k',k),el('td',null,String(n.attrs[k])));t.append(r);}d.append(t);}
+  else d.append(el('div','note','No plain settings to show for this resource.'));
+  for(const f of (n.findings||[]))d.append(el('div','dgf '+(f.severity==='FAIL'?'bad':'warn'),f.severity+': '+f.message));
+  return d;
+}
+async function saveDiagramImage(svg,name){
+  const c=svg.cloneNode(true);c.setAttribute('xmlns','http://www.w3.org/2000/svg');c.setAttribute('font-family',DGFONT);
+  const vb=c.getAttribute('viewBox').split(' ').map(Number),w=vb[2]*2,h=vb[3]*2;c.setAttribute('width',w);c.setAttribute('height',h);
+  const bg=svgEl('rect',{x:0,y:0,width:vb[2],height:vb[3],fill:'#ffffff'});c.insertBefore(bg,c.firstChild.nextSibling);
+  for(const im of c.querySelectorAll('image')){try{const t=await (await fetch(im.getAttribute('href'))).text();im.setAttribute('href','data:image/svg+xml;base64,'+btoa(unescape(encodeURIComponent(t))));}catch(e){}}
+  const url=URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(c)],{type:'image/svg+xml;charset=utf-8'}));
+  const img=new Image();img.onload=()=>{const cv=document.createElement('canvas');cv.width=w;cv.height=h;cv.getContext('2d').drawImage(img,0,0,w,h);
+    cv.toBlob(b=>{const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=name+'.png';document.body.append(a);a.click();a.remove();URL.revokeObjectURL(url);},'image/png');};
+  img.src=url;
+}
+function diagramBlock(g,run,live){
+  const wrap=el('div'),det=el('div');
+  const svg=drawDiagram(g,{project:run&&run.project,live,onSelect:n=>{det.textContent='';det.append(detailEl(n));}});
+  const tools=el('div','dgtool'),b=el('button','secondary','Save as image');b.onclick=()=>saveDiagramImage(svg,(run&&run.run_id||'architecture')+'-architecture');tools.append(b);
+  const h=g.hidden||{},bits=[];if(h.apis_and_helpers)bits.push(h.apis_and_helpers+' API and helper resources');if(h.iam_bindings)bits.push(h.iam_bindings+' IAM role bindings');
+  wrap.append(tools,svg,det,el('p','note','Arrows point from a resource to what it depends on. Hover a box to follow its connections and click it for its settings.'+(live?' A green dot means it is running in GCP.':'')+' A red or amber number is a security finding.'+(bits.length?' Not drawn: '+bits.join(', ')+'.':'')));
+  return wrap;
 }
 function diagramEl(r){
   const d=document.createElement('details');d.className='det';d.open=S.dgOpen!==false;
@@ -498,9 +566,7 @@ function diagramEl(r){
   const fill=()=>{body.textContent='';const g=(S.dg&&S.dg.key===key)?S.dg.data:null;
     if(!g){body.append(el('p','note','Loading...'));return;}
     if(!g.nodes.length){body.append(el('p','note','No resources to draw yet.'));return;}
-    body.append(drawDiagram(g));
-    const h=g.hidden||{};const bits=[];if(h.apis_and_helpers)bits.push(h.apis_and_helpers+' API and helper resources');if(h.iam_bindings)bits.push(h.iam_bindings+' IAM role bindings');
-    body.append(el('p','note',(g.edges.length?'Arrows point from a resource to what it depends on. Hover a box to follow its connections. ':'')+(bits.length?'Not drawn: '+bits.join(', ')+'.':'')));};
+    body.append(diagramBlock(g,r,r.status==='applied'||r.status==='partial'));};
   const load=async()=>{
     if(S.dg&&S.dg.key===key){fill();return;}
     fill();
@@ -510,6 +576,67 @@ function diagramEl(r){
   d.ontoggle=()=>{S.dgOpen=d.open;if(d.open)load();};
   d.append(el('summary',null,'Architecture diagram'),body);if(d.open)load();
   return d;
+}
+const ARCH={cards:{},graphs:{}};
+function liveRuns(){return S.runs.filter(x=>x.status==='applied'||x.status==='partial');}
+function archMeta(c,run,g){
+  const bits=[];if(g&&g.regions&&g.regions.length)bits.push(g.regions.join(', '));
+  bits.push(run.resources+' resources');
+  if(run.cost)bits.push('USD '+run.cost.low+'-'+run.cost.high+' a month worst case');
+  if(LIMITS.auto_delete_hours>0&&run.deadline){const l=leftMin(run);bits.push(l>0?'auto-deletes in '+dur(l):'auto-delete is due now');}
+  c._meta.textContent=bits.join('  ·  ');
+}
+async function renderArch(){
+  const runs=liveRuns();$('tacount').textContent=runs.length?'('+runs.length+')':'';
+  if(S.tab!=='arch')return;
+  const box=$('archlist');box.textContent='';
+  if(!runs.length){box.append(el('p','note','Nothing is deployed right now. Deploy a design and its architecture appears here, with the request you gave. It goes away when you delete the run.'));return;}
+  const keep={};
+  for(const run of runs){
+    const key=run.run_id+'|'+run.status;keep[key]=1;
+    let c=ARCH.cards[key];
+    if(!c){c=el('div','archcard');const h=el('div','archhead');h.append(el('span','mono',run.run_id),el('span','badge '+(run.status==='applied'?'deployed':'blocked'),LABEL[run.status]||run.status));
+      c._meta=el('p','note archmeta');c._slot=el('div');c.append(h,el('p','archreq',run.request||''),c._meta,c._slot);ARCH.cards[key]=c;
+      c._slot.append(el('p','note','Loading...'));
+      (async()=>{try{const x=await fetch('/api/runs/'+run.run_id+'/diagram',{headers:H});const j=await x.json();ARCH.graphs[key]=x.ok?j:null;}catch(e){ARCH.graphs[key]=null;}
+        const g=ARCH.graphs[key];c._slot.textContent='';
+        if(g&&g.nodes.length)c._slot.append(diagramBlock(g,run,true));else c._slot.append(el('p','note','No diagram available for this run.'));
+        archMeta(c,run,g);})();}
+    archMeta(c,run,ARCH.graphs[key]);box.append(c);}
+  for(const k in ARCH.cards)if(!keep[k])delete ARCH.cards[k];
+}
+function showOrph(r){
+  const rows=$('orphrows');rows.textContent='';const list=r.orphans||[];
+  $('orphtable').style.display=list.length?'table':'none';
+  for(const o of list){const tr=document.createElement('tr');for(const v of [o.run,o.type,o.name,o.location||''])tr.append(el('td',null,v));rows.append(tr);}
+  const when=r.checked_at?new Date(r.checked_at).toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'';
+  let t;
+  if(r.status==='never')t='Not checked yet.';
+  else if(r.status!=='ok')t='The check could not run ('+(r.reason||'unknown reason')+'), so this is not a clean result. '+when;
+  else if(list.length)t=list.length+' leftover resource'+(list.length>1?'s':'')+' found. Delete them in the Cloud console, or tell me and I will help. Checked '+when+'.';
+  else t='Nothing left over. Checked '+when+' ('+(r.checked||0)+' labelled resources, all in live runs).';
+  $('orphnote').textContent=t;
+}
+async function loadOrph(){try{const x=await fetch('/api/orphans',{headers:H});if(x.ok)showOrph(await x.json());}catch(e){}}
+$('orphscan').onclick=async()=>{$('orphscan').disabled=true;$('orphnote').textContent='Checking...';
+  try{const x=await fetch('/api/actions/orphans/scan',{method:'POST',headers:H});const j=await x.json();if(x.ok)showOrph(j);else $('orphnote').textContent=j.detail||'Could not check.';}
+  catch(e){$('orphnote').textContent='Could not check.';}$('orphscan').disabled=false;};
+S.fx=null;
+const USDRE=/USD\s*(\d[\d,]*(?:\.\d+)?)(?:\s*[-–—]\s*(?:USD\s*)?(\d[\d,]*(?:\.\d+)?))?/gi;
+function inr(v){const x=Number(String(v).replace(/,/g,''))*S.fx.rate;return '₹'+new Intl.NumberFormat('en-IN',{maximumFractionDigits:x>=100?0:2}).format(x);}
+function convertAll(){
+  if(!S.fx||!S.fx.rate)return;
+  const w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);const hits=[];
+  for(let n=w.nextNode();n;n=w.nextNode()){const p=n.parentNode&&n.parentNode.nodeName;if(p==='TEXTAREA'||p==='SCRIPT'||p==='STYLE')continue;USDRE.lastIndex=0;if(USDRE.test(n.nodeValue))hits.push(n);}
+  for(const n of hits){USDRE.lastIndex=0;n.nodeValue=n.nodeValue.replace(USDRE,(m,a,b)=>b?inr(a)+'–'+inr(b):inr(a));}
+}
+let fxTimer=null;
+new MutationObserver(()=>{clearTimeout(fxTimer);fxTimer=setTimeout(convertAll,40);}).observe(document.body,{childList:true,subtree:true,characterData:true});
+async function loadFx(){
+  try{const r=await fetch('/api/fx',{headers:H});if(!r.ok)return;const j=await r.json();if(!j.rate)return;S.fx=j;
+    const d=j.date?new Date(j.date+'T00:00:00').toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'}):'';
+    $('fxnote').textContent='Prices are shown in rupees (₹) at the live rate of ₹'+j.rate.toFixed(2)+' per USD'+(d?' ('+d+')':'')+(j.stale?', the last rate we could fetch':'')+'. They are indicative estimates, not your bill.';
+    convertAll();}catch(e){}
 }
 function panel(){
   panelInner();
@@ -677,7 +804,7 @@ function renderRuns(){
   if(!deployed){const tr=document.createElement('tr');tr.append(cell('Nothing is deployed right now, so there is nothing to delete.'),cell(''),cell(''),cell(''));tdb.append(tr);}
   $('tdcount').textContent=deployed?'('+deployed+')':'';
 }
-function render(){renderChips();panel();renderRuns();renderBanner();
+function render(){renderChips();panel();renderRuns();renderBanner();renderArch();
   if(S.job&&S.job.state==='running'&&S.job.kind==='teardown'&&$('status2')&&!$('status2').querySelector('.sp'))setBusy($('status2'),'Deleting resources ... running (can take several minutes)');
   else if(!window.delBusy&&$('status2')&&$('status2').querySelector('.sp')){$('status2').textContent='';$('status2').className='note';}}
 
@@ -808,7 +935,7 @@ async function del2(id,confirm){
   window.delBusy=false;await loadRuns();render();
 }
 (async()=>{
-  const m=await (await fetch('/api/mode')).json();actions=m.actions;LIMITS={max_live:m.max_live||3,warn_hours:m.warn_hours||1,auto_delete_hours:m.auto_delete_hours||0,max_extensions:m.max_extensions||2,extend_hours:m.extend_hours||1};
+  const m=await (await fetch('/api/mode')).json();actions=m.actions;loadFx();setInterval(loadFx,3600000);LIMITS={max_live:m.max_live||3,warn_hours:m.warn_hours||1,auto_delete_hours:m.auto_delete_hours||0,max_extensions:m.max_extensions||2,extend_hours:m.extend_hours||1};
   if(actions){$('runsbox').style.display='block';await loadRuns();
     const h=(location.hash.match(/run=([\w-]+)/)||[])[1];
     const hr=h&&S.runs.find(x=>x.run_id===h);
