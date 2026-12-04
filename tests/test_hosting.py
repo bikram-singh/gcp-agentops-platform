@@ -146,3 +146,18 @@ def test_hosted_terraform_runs_in_local_copy_and_syncs_back(monkeypatch, tmp_pat
     assert seen["cwd"] != run and "work" in str(seen["cwd"]) and seen["copied"] == "a\n"
     assert (run / "tfplan").read_text() == "plan" and (run / ".terraform.lock.hcl").read_text() == "lock"
     assert (run / "main.tf").read_text() == "a\nformatted\n"
+
+
+def test_terraform_bills_the_sandbox_not_the_platform_project(monkeypatch, tmp_path):
+    monkeypatch.setenv("AGENTOPS_SANDBOX_PROJECT", "sandbox-test")
+    monkeypatch.setenv("GOOGLE_CLOUD_PROJECT", "platform-test")
+    seen = {}
+
+    def fake_run(cmd, **kw):
+        seen.update(kw.get("env") or {})
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    dep.run_tf(["version"], tmp_path)
+    assert seen["GOOGLE_BILLING_PROJECT"] == "sandbox-test" and seen["USER_PROJECT_OVERRIDE"] == "true"
+    assert seen["GOOGLE_CLOUD_PROJECT"] == "sandbox-test"

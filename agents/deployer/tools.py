@@ -64,6 +64,11 @@ def run_tf(args: list[str], cwd: Path, timeout: int = 900) -> subprocess.Complet
     sandbox = sandbox_project()
     for key in ("GOOGLE_PROJECT", "GOOGLE_CLOUD_PROJECT", "GCLOUD_PROJECT", "CLOUDSDK_CORE_PROJECT"):
         env[key] = sandbox
+    # Some Google APIs (Cloud SQL Admin, for one) check that the API is enabled in the project that is *billed* for the call, which
+    # by default is the project the caller's service account lives in (the platform project). Bill the sandbox instead, where
+    # Terraform enables the APIs the design needs.
+    env["USER_PROJECT_OVERRIDE"] = "true"
+    env["GOOGLE_BILLING_PROJECT"] = sandbox
     # Hosted: Terraform's working data lives on local disk and is gone after a restart, so rebuild it first.
     if args and args[0] not in ("init", "fmt", "version") and hosting.needs_init(cwd):
         init = hosting.run_terraform(["init", "-input=false", "-no-color"], cwd, env, timeout)
