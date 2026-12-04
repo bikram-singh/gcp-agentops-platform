@@ -249,6 +249,7 @@ const EXAMPLES=[
  ['Scheduled job','A Cloud Run job in asia-south1 triggered every night by Cloud Scheduler, using its own service account.'],
  ['Artifact Registry','A private Docker Artifact Registry repository in asia-south1 with a service account that can only pull images.'],
  ['Tasks + Firestore','A Cloud Tasks queue and a Firestore database in asia-south1.'],
+ ['Memorystore Redis','A private Memorystore Redis Basic 1 GB instance in asia-south1 on a new custom VPC with AUTH and in-transit encryption enabled, deletion protection off.'],
  ['Workflow','A Cloud Workflows workflow in asia-south1 that runs as its own service account.'],
  ['Alerts + logs','A log sink to a new BigQuery dataset and a monitoring email notification channel with an alert policy, in asia-south1.'],
  ['Private DNS','A private Cloud DNS zone for internal.example.com attached to a new custom VPC with an A record.'],

@@ -382,3 +382,14 @@ def test_stale_private_services_connection_gets_a_clear_hint(run, monkeypatch):
     _stale_then_replan(d, calls, lambda: [rc("n", "google_compute_network")], [bad], monkeypatch)
     r = dep.apply_plan("r1")
     assert r["status"] == "error" and "unique VPC name" in r["hint"]
+
+
+def test_redis_is_allowed_and_must_be_destroyable():
+    from agents.deployer.guard import ALLOWED_TYPES, evaluate_plan
+
+    assert "google_redis_instance" in ALLOWED_TYPES
+    plan = {"resource_changes": [{"address": "google_redis_instance.r", "type": "google_redis_instance", "mode": "managed",
+                                  "change": {"actions": ["create"], "after": {"name": "r", "deletion_protection": True}}}]}
+    assert any("deletion_protection" in v for v in evaluate_plan(plan, 10, 275.0, "p"))
+    plan["resource_changes"][0]["change"]["after"]["deletion_protection"] = False
+    assert not any("deletion_protection" in v for v in evaluate_plan(plan, 10, 275.0, "p"))

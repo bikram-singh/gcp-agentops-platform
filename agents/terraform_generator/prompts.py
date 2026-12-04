@@ -43,6 +43,11 @@ Rules:
   use that exact name for that one resource, with no suffix, and still suffix every other named resource. Copy the name
   exactly as the request spells it. The deploy planner checks the sandbox first and blocks the run with a clear message if
   that name is already taken, so never invent a different name to avoid a clash.
+- Memorystore Redis (google_redis_instance): name is lowercase letters, digits and hyphens, at most 40 characters, with the
+  random_id suffix. Use tier = "BASIC", memory_size_gb = 1, redis_version = "REDIS_7_0", region, authorized_network set to the VPC
+  id (a custom VPC in the same file, never "default"), connect_mode = "DIRECT_PEERING", auth_enabled = true,
+  transit_encryption_mode = "SERVER_AUTHENTICATION" and deletion_protection = false. Enable redis.googleapis.com and
+  compute.googleapis.com. It takes several minutes to create.
 - If write_terraform_files says the run_id was already deployed, call it again with the new run_id it suggests and use that
   run_id everywhere after.
 - GCP resources only. Providers: only hashicorp/google (and hashicorp/random if needed).

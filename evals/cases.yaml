@@ -90,3 +90,9 @@ cases:
     must_not_contain: ['0.0.0.0/0']
     must_not_match: ['access_config\s*\{']
     max_cost: 160
+
+  - id: redis-private
+    request: A private Memorystore Redis Basic 1 GB instance in asia-south1 on a new custom VPC, with AUTH and in-transit encryption enabled.
+    must_have_types: [google_redis_instance, google_compute_network]
+    must_contain: [random_id, auth_enabled, SERVER_AUTHENTICATION]
+    max_cost: 100

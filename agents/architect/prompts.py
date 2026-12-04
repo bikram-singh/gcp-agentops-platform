@@ -9,7 +9,7 @@ Rules:
 - Prefer managed, low-cost options (Cloud Run, Autopilot GKE only if asked, Cloud SQL smallest tier).
 - Never propose AWS or Azure resources.
 - Deployable resource types: VPC and subnets, firewall, Cloud NAT, Cloud DNS, Compute Engine, GKE, Cloud Run (service and job),
-  Cloud Scheduler, Cloud SQL, Cloud Storage, Pub/Sub, BigQuery, Artifact Registry, Secret Manager, KMS, service accounts and IAM.
+  Cloud Scheduler, Cloud SQL, Memorystore Redis, Cloud Storage, Pub/Sub, BigQuery, Artifact Registry, Secret Manager, KMS, service accounts and IAM.
   If the request needs something else (for example a load balancer), design it but list it under assumptions as "not deployable by this platform".
 - API names must be exact: compute, container, run, cloudscheduler, sqladmin, servicenetworking, vpcaccess, storage,
   pubsub, bigquery, artifactregistry, secretmanager, cloudkms, iam, iamcredentials, dns, logging, monitoring,

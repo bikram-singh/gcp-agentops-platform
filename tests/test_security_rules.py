@@ -164,3 +164,13 @@ def test_fixed_names_are_flagged_and_suffixed_names_are_not(tmp_path):
                                       'resource "google_pubsub_topic" "t" {\n name = "events-${random_id.suffix.hex}"\n}\n')
     res = rules.review_directory(tmp_path)
     assert not any(f["rule"] == "UNIQUE-NAME" for f in res["findings"])
+
+
+def test_redis_rules(tmp_path):
+    bad = 'resource "google_redis_instance" "r" {\n  name = "r-${random_id.suffix.hex}"\n  memory_size_gb = 1\n}\n'
+    res = run(tmp_path, bad)
+    found = {(f["rule"], f["severity"]) for f in res["findings"]}
+    assert ("REDIS-NETWORK", "FAIL") in found and ("REDIS-AUTH", "WARN") in found and ("REDIS-TLS", "WARN") in found
+    good = ('resource "google_redis_instance" "r" {\n  name = "r-${random_id.suffix.hex}"\n  memory_size_gb = 1\n'
+            '  authorized_network = google_compute_network.v.id\n  auth_enabled = true\n  transit_encryption_mode = "SERVER_AUTHENTICATION"\n}\n')
+    assert not any(f["rule"].startswith("REDIS") for f in run(tmp_path, good)["findings"])

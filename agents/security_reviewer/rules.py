@@ -326,6 +326,20 @@ def rule_vm(resources):
     return out
 
 
+def rule_redis(resources):
+    out = []
+    for r in _of(resources, "google_redis_instance"):
+        if not attr(r.body, "authorized_network"):
+            out.append(Finding("REDIS-NETWORK", "FAIL", r.addr, "Redis instance is not attached to a VPC network.",
+                               "Set authorized_network to the VPC (google_compute_network.<name>.id)."))
+        if str(attr(r.body, "auth_enabled", "false")).lower() != "true":
+            out.append(Finding("REDIS-AUTH", "WARN", r.addr, "Redis AUTH is not enabled.", "Set auth_enabled = true."))
+        if str(attr(r.body, "transit_encryption_mode", "DISABLED")).upper() != "SERVER_AUTHENTICATION":
+            out.append(Finding("REDIS-TLS", "WARN", r.addr, "In-transit encryption is off.",
+                               'Set transit_encryption_mode = "SERVER_AUTHENTICATION".'))
+    return out
+
+
 def rule_external_address(resources):
     out = []
     for r in _of(resources, "google_compute_address"):
@@ -424,7 +438,7 @@ def rule_unique_names(resources, request=""):
 
 RULES: list[Rule] = [rule_gcp_only, rule_sql_private, rule_sql_peering, rule_open_cidr, rule_public_iam, rule_primitive_roles,
                      rule_sa_key, rule_bucket, rule_hardcoded_secret, rule_run_ingress, rule_cmek, rule_labels,
-                     rule_hardcoded_project, rule_gke, rule_vm, rule_external_address, rule_dns_private,
+                     rule_hardcoded_project, rule_gke, rule_vm, rule_redis, rule_external_address, rule_dns_private,
                      rule_runs_as_own_sa, rule_firestore, rule_literal_iam_targets]
 
 

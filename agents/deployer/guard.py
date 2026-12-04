@@ -39,11 +39,12 @@ ALLOWED_TYPES = {
     "google_monitoring_notification_channel", "google_monitoring_alert_policy",
     # Database and edge security
     "google_firestore_database", "google_compute_security_policy",
+    "google_redis_instance",
 }
 # Types whose provider default (or a careless setting) blocks `terraform destroy`; the sandbox must stay destroyable.
 DELETION_PROTECTED_TYPES = {
     "google_container_cluster", "google_bigquery_table", "google_cloud_run_v2_service",
-    "google_cloud_run_v2_job", "google_compute_instance",
+    "google_cloud_run_v2_job", "google_compute_instance", "google_redis_instance",
 }
 PRIMITIVE_ROLES = {"roles/owner", "roles/editor"}
 # Google APIs that google_project_service may enable. A wrong name (for example kms.googleapis.com instead of
