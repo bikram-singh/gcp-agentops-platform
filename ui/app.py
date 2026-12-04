@@ -523,7 +523,10 @@ function panelInner(){
   }
   if(v==='blocked'){
     box.append(el('h2',null,'Blocked by the deploy guard'),run,el('p','note','This plan cannot be approved. Nothing was created.'));
-    const l=el('div','rl');for(const x of (r.violations||[])){l.append(el('div','row',x));}box.append(l,details());
+    const l=el('div','rl');for(const x of (r.violations||[])){l.append(el('div','row',x));}box.append(l);
+    if((r.violations||[]).some(x=>/outside the allowed regions/.test(x)))box.append(el('p','note','The design itself is fine. This platform only deploys to its approved regions (see the list above), so the request has to use one of them. Use Fix and redesign and name an allowed region, or leave the region out to get asia-south1.'));
+    if((r.violations||[]).some(x=>/exceeds the cap/.test(x)))box.append(el('p','note','The design itself is fine, but its worst-case cost is above this platform\'s monthly cap. Use Fix and redesign with a smaller option.'));
+    box.append(details());
     box.append(el('div','bar'));box.lastChild.append(btn('Fix and redesign','primary',newRequest),btn('Create plan again','',()=>startPlan(r.run_id)));box.append(errLine());return;
   }
   if(v==='stale'){

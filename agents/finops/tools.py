@@ -6,7 +6,7 @@ from pathlib import Path
 import yaml
 
 from agents.common import config
-from agents.security_reviewer.rules import attr, blocks, load_resources
+from agents.security_reviewer.rules import _clean, attr, blocks, load_docs, load_resources
 
 from . import pricing
 
@@ -16,6 +16,17 @@ _RUN_ID = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")
 
 def _load_assumptions() -> dict:
     return yaml.safe_load(ASSUMPTIONS.read_text(encoding="utf-8"))
+
+
+def design_region(directory: Path) -> str:
+    """The region the design deploys to: the default of the Terraform variable "region", else AGENTOPS_REGION, else Mumbai."""
+    for _name, doc in load_docs(directory):
+        for var in doc.get("variable", []) or []:
+            spec = next((v for k, v in var.items() if _clean(k) == "region"), None) if isinstance(var, dict) else None
+            default = _clean(spec.get("default")) if isinstance(spec, dict) else None
+            if isinstance(default, str) and default and not default.startswith("${"):
+                return default
+    return os.getenv("AGENTOPS_REGION", "asia-south1")
 
 
 def estimate_cost(run_id: str) -> dict:
@@ -37,6 +48,7 @@ def estimate_cost(run_id: str) -> dict:
     priced, free = assumptions["resources"], set(assumptions["free_types"])
     tiers = assumptions.get("sql_tier_ranges", {})
     resources, errors = load_resources(directory)
+    region = design_region(directory)
     items, unpriced, always_on, suggestions = [], [], [], []
     total_low = total_high = 0.0
     for r in resources:
@@ -57,7 +69,7 @@ def estimate_cost(run_id: str) -> dict:
         source = "estimate"
         live = spec.get("live")
         if live and os.getenv("AGENTOPS_LIVE_PRICING", "true").lower() != "false":
-            found = pricing.live_price(live, os.getenv("AGENTOPS_REGION", "asia-south1"))
+            found = pricing.live_price(live, region)
             if found:
                 low, high, note = pricing.monthly_range(live, found)
                 source = "live"
@@ -79,6 +91,7 @@ def estimate_cost(run_id: str) -> dict:
         "always_on": always_on,
         "suggestions": sorted(set(suggestions)),
         "parse_errors": errors,
+        "priced_for_region": region,
         "live_priced": sum(1 for i in items if i["source"] == "live"),
         "disclaimer": assumptions["disclaimer"],
     }

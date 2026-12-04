@@ -72,3 +72,18 @@ def test_estimate_uses_live_price_and_falls_back(tmp_path, monkeypatch):
     assert live["items"][0]["source"] == "live" and live["total_high"] == 2.0 and live["live_priced"] == 1
     monkeypatch.setenv("AGENTOPS_LIVE_PRICING", "false")
     assert finops.estimate_cost("r1")["items"][0]["source"] == "estimate"
+
+
+def test_live_price_is_looked_up_for_the_designs_own_region(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "OUTPUT_DIR", str(tmp_path))
+    monkeypatch.setenv("AGENTOPS_LIVE_PRICING", "true")
+    d = tmp_path / "r2"
+    d.mkdir()
+    (d / "main.tf").write_text('variable "region" {\n  default = "europe-west1"\n}\n'
+                               'resource "google_storage_bucket" "b" {\n  name = "b"\n  location = var.region\n}\n')
+    seen = []
+    monkeypatch.setattr(finops.pricing, "live_price", lambda spec, region: seen.append(region))
+    out = finops.estimate_cost("r2")
+    assert seen == ["europe-west1"] and out["priced_for_region"] == "europe-west1"
+    (d / "main.tf").write_text('resource "google_storage_bucket" "b" {\n  name = "b"\n}\n')
+    assert finops.estimate_cost("r2")["priced_for_region"] == "asia-south1"

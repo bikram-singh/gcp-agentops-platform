@@ -283,7 +283,7 @@ resource "google_compute_global_forwarding_rule" "ui_http" {
 }
 
 variable "ui_allowed_regions" {
-  description = "Regions a sandbox deploy may use, comma separated. The deploy guard blocks any plan outside them. Empty means any region."
+  description = "Regions a sandbox deploy may use, comma separated. The deploy guard blocks any plan outside them. Empty (the default) means any Google Cloud region; set a list such as asia-south1,asia-south2 to restrict."
   type        = string
-  default     = "asia-south1,asia-south2"
+  default     = ""
 }
