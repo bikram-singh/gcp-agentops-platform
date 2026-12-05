@@ -1,12 +1,12 @@
 from google.adk.agents import Agent
 
-from agents.common.config import MODEL
+from agents.common.config import LLM
 from .prompts import APPLIER_INSTRUCTION, PLANNER_INSTRUCTION
 from .tools import apply_plan, plan_terraform
 
 deployer_planner = Agent(
     name="deployer_planner",
-    model=MODEL,
+    model=LLM,
     description="Creates a saved Terraform plan for the sandbox and checks it against the deploy guard. Never applies.",
     instruction=PLANNER_INSTRUCTION,
     tools=[plan_terraform],
@@ -15,7 +15,7 @@ deployer_planner = Agent(
 
 deployer_applier = Agent(
     name="deployer_applier",
-    model=MODEL,
+    model=LLM,
     description="Applies a saved plan to the sandbox, only after a human approved it.",
     instruction=APPLIER_INSTRUCTION,
     tools=[apply_plan],

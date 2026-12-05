@@ -920,7 +920,7 @@ async function del2(id,confirm){
   try{const q=await (await fetch('/api/quality')).json();
     if(q&&q.total){const t=$('qualitytile'),ok=q.passed===q.total,d=new Date(q.at);
       t.style.display='flex';t.className='banner qb'+(ok?'':' warn');
-      $('qmsg').textContent='';$('qmsg').append(el('b',null,'Agent quality:'),' '+q.passed+' of '+q.total+' evaluation cases passed on '+d.toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})+' (model cost USD '+Number(q.usd||0).toFixed(2)+').');
+      $('qmsg').textContent='';$('qmsg').append(el('b',null,'Agent quality:'),' '+q.passed+' of '+q.total+' evaluation cases passed on '+d.toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})+' (Model Cost USD '+Number(q.usd||0).toFixed(2)+').');
       const cs=q.cases||[],has=k=>cs.some(c=>c[k]!==undefined&&c[k]!==null);
       const cols=[['id','Case'],['passed','Result'],['cost','Cost / month'],['tokens','Tokens'],['seconds','Seconds'],['problems','Problems']].filter(k=>k[0]==='id'||k[0]==='passed'||has(k[0]));
       const tb=el('table'),hr=el('tr');cols.forEach(k=>hr.append(el('th',null,k[1])));const th=el('thead');th.append(hr);tb.append(th);

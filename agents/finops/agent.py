@@ -1,12 +1,12 @@
 from google.adk.agents import Agent
 
-from agents.common.config import MODEL
+from agents.common.config import LLM
 from .prompts import FINOPS_INSTRUCTION
 from .tools import estimate_cost
 
 finops_agent = Agent(
     name="finops",
-    model=MODEL,
+    model=LLM,
     description="Estimates indicative monthly cost of the generated Terraform and suggests savings.",
     instruction=FINOPS_INSTRUCTION,
     tools=[estimate_cost],
