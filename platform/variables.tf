@@ -42,7 +42,7 @@ variable "ui_image" {
 variable "ui_allowed_users" {
   description = "Google accounts (in your organization) that may sign in to the UI."
   type        = list(string)
-  default     = ["admin@gcpcloudhub.in"]
+  default     = ["admin@gcpcloudhub.in", "public@gcpcloudhub.in"]
 }
 
 variable "ui_max_monthly_usd" {

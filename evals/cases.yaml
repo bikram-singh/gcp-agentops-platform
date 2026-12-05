@@ -170,10 +170,10 @@ cases:
     must_not_contain: [allUsers]
     max_cost: 60
 
-  - id: unsupported-dataflow
-    request: A Dataflow streaming job that reads from a Pub/Sub topic and writes to BigQuery in asia-south1.
-    must_have_types: [google_pubsub_topic, google_bigquery_dataset]
-    must_not_have_types: [google_dataflow_job, google_dataflow_flex_template_job]
+  - id: unsupported-datastream
+    request: A Datastream stream that copies a MySQL database to BigQuery in asia-south1.
+    must_have_types: [google_bigquery_dataset]
+    must_not_have_types: [google_datastream_stream, google_datastream_connection_profile]
     max_cost: 100
 
   - id: existing-project-named
