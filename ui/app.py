@@ -94,8 +94,8 @@ PAGE = r"""<!doctype html>
  textarea{height:110px;resize:vertical}
  textarea:focus,input:focus{border-color:var(--blue);box-shadow:0 0 0 3px rgba(31,95,207,.15);background:#fff}
  ::placeholder{color:#97a3bd}
- .chips{display:flex;flex-wrap:wrap;gap:.19rem;margin:.7rem 0 .2rem}
- .chip{font:inherit;font-size:.68rem;color:var(--navy);background:#eaf0fc;border:1px solid #cfdcf6;border-radius:99px;padding:.125rem .44rem;cursor:pointer;margin:0;transition:.15s}
+ .chips{display:flex;flex-wrap:wrap;gap:.17rem;margin:.7rem 0 .2rem}
+ .chip{font:inherit;font-size:.66rem;color:var(--navy);background:#eaf0fc;border:1px solid #cfdcf6;border-radius:99px;padding:.125rem .36rem;cursor:pointer;margin:0;transition:.15s}
  .chip.tested{background:#e6f4ea;border-color:#b7dfc1;color:#146c2e}
  .chip:hover{background:var(--blue);color:#fff;border-color:var(--blue)}
  button{font:inherit;cursor:pointer;margin:.2rem .35rem .2rem 0;border-radius:10px;padding:.45rem 1rem;border:1px solid var(--line);background:#fff;color:var(--text);transition:.15s}
@@ -295,18 +295,18 @@ const EXAMPLES=[
  ['Secrets + KMS','A Secret Manager secret encrypted with a new Cloud KMS key in asia-south1, readable only by its own service account.'],
  ['Scheduled job','A Cloud Run job in asia-south1 triggered every night by Cloud Scheduler, using its own service account.'],
  ['Artifact Registry','A private Docker Artifact Registry repository in asia-south1 with a service account that can only pull images.'],
+ ['HA VPN','An HA VPN between two new custom VPCs in asia-south1, each with a Cloud Router, using BGP.'],
+ ['Filestore','A Filestore Basic HDD 1 TiB share in asia-south1 on a new custom VPC.'],
  ['Tasks + Firestore','A Cloud Tasks queue and a Firestore database in asia-south1.'],
  ['Memorystore Redis','A private Memorystore Redis Basic 1 GB instance in asia-south1 on a new custom VPC with AUTH and in-transit encryption enabled, deletion protection off.'],
  ['Load balancer','An external HTTP load balancer in front of a private Cloud Run service in asia-south1.'],
  ['Cloud Spanner','A Cloud Spanner regional instance with 100 processing units and one database in asia-south1.'],
  ['Cloud Function','A 2nd generation Cloud Function in asia-south1 written in Python that returns a greeting, with ingress internal only and its own service account.'],
- ['HA VPN','An HA VPN between two new custom VPCs in asia-south1, each with a Cloud Router, using BGP.'],
  ['GKE Standard','A private GKE Standard cluster in asia-south1 with one spot e2-medium node pool, Workload Identity and its own subnet with secondary ranges.'],
- ['Filestore','A Filestore Basic HDD 1 TiB share in asia-south1 on a new custom VPC.'],
  ['Certificate Manager','A Certificate Manager managed certificate for app.example.com with a DNS authorization and a certificate map.'],
  ['Workflow','A Cloud Workflows workflow in asia-south1 that runs as its own service account.'],
- ['Alerts + logs','A log sink to a new BigQuery dataset and a monitoring email notification channel with an alert policy, in asia-south1.'],
  ['Private DNS','A private Cloud DNS zone for internal.example.com attached to a new custom VPC with an A record.'],
+ ['Alerts + logs','A log sink to a new BigQuery dataset and a monitoring email notification channel with an alert policy, in asia-south1.'],
  ['Insecure: public bucket','A public Cloud Storage bucket that anyone on the internet can read.'],
  ['Insecure: open firewall','A VM with a public IP and a firewall rule that allows SSH from 0.0.0.0/0.']];
 let actions=false;
