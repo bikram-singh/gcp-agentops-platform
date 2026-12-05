@@ -12,7 +12,7 @@ Each type has a security rule, a sandbox-destroy rule where needed, and a cost e
 | Messaging | Pub/Sub topic and subscription | Roles for service accounts only |
 | Orchestration | Workflows, Cloud Tasks queue, Eventarc trigger | Workflows and Eventarc should use their own service account |
 | Observability | Logging sink and metric, monitoring alert policy and notification channel | Free or near-free |
-| Database and edge | Firestore database, Cloud Armor security policy, external HTTP(S) load balancer for Cloud Run (serverless NEG, backend service, URL map, proxies, forwarding rule), Certificate Manager (DNS authorization, certificate, map) | Firestore needs `deletion_policy = "DELETE"`; Cloud Armor on every backend; plain HTTP warns |
+| Database and edge | Firestore database, external HTTP(S) load balancer for Cloud Run (serverless NEG, backend service, URL map, proxies, forwarding rule), Certificate Manager (DNS authorization, certificate, map) | Firestore needs `deletion_policy = "DELETE"`; Cloud Armor on every backend; plain HTTP warns |
 | Hybrid networking | HA VPN gateway, VPN tunnel, router interface and peer (between two VPCs in the sandbox) | IKEv2, shared secret from `random_password` |
 | Security | Secret Manager, KMS, service accounts, project IAM | No keys, no primitive roles, no allUsers |
 

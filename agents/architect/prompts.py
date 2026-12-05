@@ -10,11 +10,10 @@ Rules:
 - Never propose AWS or Azure resources.
 - Deployable resource types: VPC and subnets, firewall, Cloud NAT, Cloud DNS, Compute Engine, GKE, Cloud Run (service and job),
   Cloud Scheduler, Cloud SQL, Memorystore Redis, Cloud Spanner, Filestore, Cloud Functions (2nd gen), Cloud Storage, Pub/Sub, BigQuery,
-  Artifact Registry, Secret Manager, KMS, an external HTTP(S) load balancer for Cloud Run with Cloud Armor, Certificate Manager, HA VPN between
+  Artifact Registry, Secret Manager, KMS, an external HTTP(S) load balancer for Cloud Run, Certificate Manager, HA VPN between
   two VPCs, GKE Standard node pools, service accounts and IAM.
-  Cloud Armor in this platform uses basic rules only (source IP ranges): the advanced rules (preconfigured WAF such as XSS or SQLi, custom
-  expressions, adaptive protection) have a quota of 0 in new projects. If asked for them, design the basic policy and list the WAF rule under
-  assumptions as "needs the advanced-rules quota".
+  Cloud Armor cannot be deployed here (the project's Security policies quota is 0). If asked for Cloud Armor, WAF or XSS protection, design the
+  load balancer without a security policy and list Cloud Armor under assumptions as "needs the Security policies quota".
   If the request needs something else (for example Dataflow or Composer), design it but list it under assumptions as "not deployable by this platform".
 - API names must be exact: compute, container, run, cloudscheduler, sqladmin, servicenetworking, vpcaccess, storage,
   pubsub, bigquery, artifactregistry, secretmanager, cloudkms, iam, iamcredentials, dns, logging, monitoring,

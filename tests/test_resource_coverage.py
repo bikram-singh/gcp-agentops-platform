@@ -231,7 +231,8 @@ resource "google_compute_security_policy" "p" {
   name = "p-${random_id.suffix.hex}"
 }
 '''
-    assert {"LB-ARMOR", "LB-HTTP", "ARMOR-DEFAULT"} <= ids(review(tmp_path, tf), "WARN")
+    assert "LB-HTTP" in ids(review(tmp_path, tf), "WARN")
+    assert "ARMOR-QUOTA" in ids(review(tmp_path, tf), "FAIL")
 
 
 def test_spanner_database_must_not_have_protection(tmp_path):
@@ -352,11 +353,11 @@ resource "google_container_node_pool" "np" {
 '''
     r = review(tmp_path, tf)
     bad = [f for f in r["findings"] if f["severity"] == "FAIL" and f["rule"] in {
-        "LB-ARMOR", "ARMOR-DEFAULT", "ARMOR-WAF", "SPANNER-DESTROY", "FILESTORE-NETWORK", "FILESTORE-DESTROY", "VPN-NETWORK",
+        "SPANNER-DESTROY", "FILESTORE-NETWORK", "FILESTORE-DESTROY", "VPN-NETWORK",
         "GKE-POOL-MGMT", "UNIQUE-NAME"}]
     assert bad == []
     warn = ids(r, "WARN")
-    assert not ({"LB-ARMOR", "ARMOR-DEFAULT", "ARMOR-WAF", "GKE-POOL-MGMT", "GKE-POOL-METADATA", "GKE-POOL-SIZE"} & warn)
+    assert not ({"GKE-POOL-MGMT", "GKE-POOL-METADATA", "GKE-POOL-SIZE"} & warn)
 
 
 # ---- guard against "type not on the allowlist" surprises for every service the platform advertises ----
@@ -603,27 +604,14 @@ def test_apis_and_missing_agent_errors_are_retried():
         assert any(t in text.lower() for t in _TRANSIENT)
 
 
-def test_armor_advanced_rules_fail_and_basic_rules_pass(tmp_path):
-    base = """
-resource "google_compute_security_policy" "p" {
-  name = "p-${random_id.suffix.hex}"
-  rule {
-    action = "allow"
-    priority = 2147483647
-    match {
-      versioned_expr = "SRC_IPS_V1"
-      config { src_ip_ranges = ["*"] }
-    }
-  }
+def test_load_balancer_without_armor_passes(tmp_path):
+    tf = """
+resource "google_compute_backend_service" "b" {
+  name = "b-${random_id.suffix.hex}"
+}
+resource "google_compute_global_forwarding_rule" "f" {
+  name = "f-${random_id.suffix.hex}"
+  port_range = "80"
 }
 """
-    assert "ARMOR-ADVANCED" not in ids(review(tmp_path, base), "FAIL")
-    waf = base.replace("  rule {", """  rule {
-    action = "deny(403)"
-    priority = 1000
-    match { expr { expression = "evaluatePreconfiguredWaf('xss-v33-stable')" } }
-  }
-  rule {""", 1)
-    assert "ARMOR-ADVANCED" in ids(review(tmp_path, waf), "FAIL")
-    custom = waf.replace("evaluatePreconfiguredWaf('xss-v33-stable')", "origin.region_code == 'CN'")
-    assert "ARMOR-ADVANCED" in ids(review(tmp_path, custom), "FAIL")
+    assert "ARMOR-QUOTA" not in ids(review(tmp_path, tf), "FAIL")

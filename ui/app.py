@@ -264,7 +264,7 @@ const EXAMPLES=[
  ['Artifact Registry','A private Docker Artifact Registry repository in asia-south1 with a service account that can only pull images.'],
  ['Tasks + Firestore','A Cloud Tasks queue and a Firestore database in asia-south1.'],
  ['Memorystore Redis','A private Memorystore Redis Basic 1 GB instance in asia-south1 on a new custom VPC with AUTH and in-transit encryption enabled, deletion protection off.'],
- ['Load balancer + Armor','An external HTTP load balancer in front of a private Cloud Run service in asia-south1, with a Cloud Armor policy that blocks cross-site scripting attacks.'],
+ ['Load balancer','An external HTTP load balancer in front of a private Cloud Run service in asia-south1.'],
  ['Cloud Spanner','A Cloud Spanner regional instance with 100 processing units and one database in asia-south1.'],
  ['Cloud Function','A 2nd generation Cloud Function in asia-south1 written in Python that returns a greeting, with ingress internal only and its own service account.'],
  ['HA VPN','An HA VPN between two new custom VPCs in asia-south1, each with a Cloud Router, using BGP.'],
@@ -554,7 +554,7 @@ function diagramBlock(g,run,live){
 }
 function runHeader(r){
   const h=el('div','runhead');
-  h.append(el('p',null,''));h.firstChild.append(el('span','note','Run id  '),el('span','mono',r.run_id));
+  h.append(el('p',null,''));h.firstChild.append(el('b',null,'Run id  '),el('span',null,r.run_id));
   if(r.request)h.append(el('p','archreq',r.request));
   const bits=[];if(r.resources)bits.push(r.resources+' resources');
   if(r.cost)bits.push('USD '+r.cost.low+'-'+r.cost.high+' a month worst case');
@@ -655,7 +655,7 @@ function panelInner(){
     const fo=lastStep('finops'),m=fo.match(/USD\s*[\d.,]+\s*-\s*[\d.,]+/i);
     const u=(S.job&&S.job.usage)||(r.usage&&r.usage.design);
     t.append(tile('Security',v==='design_bad'?'Failed':(lastStep('security_reviewer')?'PASS':'Checked at plan'),v==='design_bad'?'bad':'ok'),tile('Estimated cost / month',m?m[0]:'See FinOps details'));
-    if(u&&u.total_tokens)t.append(tile('AI used for this design',fmtTok(u.total_tokens)+' tokens, about USD '+Number(u.usd).toFixed(3)));
+    if(u&&u.total_tokens)t.append(tile('AI used for this design',fmtTok(u.total_tokens)+' Tokens, Cost USD '+Number(u.usd).toFixed(3)));
     box.append(t,details());
     if(v==='designed')box.append(waitNote('Waiting for you: click \u201cCreate plan\u201d to continue. Nothing is created yet.'));
     const bar=el('div','bar');

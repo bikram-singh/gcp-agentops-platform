@@ -98,8 +98,8 @@ cases:
     max_cost: 100
 
   - id: lb-armor-cloudrun
-    request: An external HTTP load balancer in front of a private Cloud Run service in asia-south1, with a Cloud Armor policy that blocks cross-site scripting attacks.
-    must_have_types: [google_compute_global_forwarding_rule, google_compute_backend_service, google_compute_security_policy, google_cloud_run_v2_service]
+    request: An external HTTP load balancer in front of a private Cloud Run service in asia-south1.
+    must_have_types: [google_compute_global_forwarding_rule, google_compute_backend_service, google_cloud_run_v2_service]
     must_contain: [random_id, INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER, SERVERLESS]
     max_cost: 120
 

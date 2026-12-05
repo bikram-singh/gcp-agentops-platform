@@ -371,28 +371,16 @@ def rule_dns_private(resources):
 def rule_load_balancer(resources):
     out = []
     https = bool(_of(resources, "google_compute_target_https_proxy"))
-    for r in _of(resources, "google_compute_backend_service"):
-        if not attr(r.body, "security_policy"):
-            out.append(Finding("LB-ARMOR", "WARN", r.addr, "No Cloud Armor policy is attached to this backend service.",
-                               "Set security_policy = google_compute_security_policy.<name>.id."))
     for r in _of(resources, "google_compute_global_forwarding_rule"):
         if not https and str(attr(r.body, "port_range", "")).strip() == "80":
             out.append(Finding("LB-HTTP", "WARN", r.addr, "The load balancer serves plain HTTP (no HTTPS proxy and certificate).",
                                "Add a target HTTPS proxy with a certificate for the real domain before using it for traffic."))
     for r in _of(resources, "google_compute_security_policy"):
-        rules = blocks(r.body, "rule")
-        if not any(str(attr(x, "priority", "")) == "2147483647" for x in rules):
-            out.append(Finding("ARMOR-DEFAULT", "WARN", r.addr, "No default rule (priority 2147483647).",
-                               'Add a rule at priority 2147483647 with action "allow" and src_ip_ranges ["*"].'))
-        text = (str(rules) + " " + str(r.body.get("adaptive_protection_config", ""))).lower()
-        if any(k in text for k in ("evaluatepreconfiguredwaf", "evaluatepreconfiguredexpr", "evaluatethreatintelligence",
-                                   "evaluateaddressgroupexpr", "expression", "adaptive_protection_config")):
-            out.append(Finding("ARMOR-ADVANCED", "FAIL", r.addr,
-                               "The policy uses an advanced Cloud Armor rule (a preconfigured WAF rule such as XSS or SQLi, a custom expression, "
-                               "threat intelligence or adaptive protection). New projects have a quota of 0 for advanced rules, so the "
-                               "deploy stops with 'SECURITY_POLICY_ADVANCED_RULES_PER_SECURITY_POLICY exceeded'.",
-                               "Use only basic rules: match { versioned_expr = \"SRC_IPS_V1\" config { src_ip_ranges = [...] } }, and say in "
-                               "README.md that the WAF rule needs the advanced-rules quota (Quotas page) or Cloud Armor Enterprise."))
+        out.append(Finding("ARMOR-QUOTA", "FAIL", r.addr,
+                           "This project has a quota of 0 for Cloud Armor security policies (SECURITY_POLICIES), so creating one fails with "
+                           "'Quota SECURITY_POLICIES exceeded. Limit: 0'.",
+                           "Remove the google_compute_security_policy and the security_policy setting on the backend service, and say in "
+                           "README.md that Cloud Armor can be added after the Security policies quota is raised on the Quotas page."))
     return out
 
 
