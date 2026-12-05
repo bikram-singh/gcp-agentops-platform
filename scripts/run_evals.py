@@ -28,8 +28,9 @@ def main() -> int:
     except runner.CredentialsError as exc:
         print(f"Stopped before running any case: {exc}")
         return 2
-    results = runner.run_suite(args.cases.split(",") if args.cases else None)
-    runner.save(results, Path("evals/results"))
+    out = Path("evals/results")
+    results = runner.run_suite(args.cases.split(",") if args.cases else None, on_result=lambda rs: runner.save(rs, out))
+    runner.save(results, out)
     text = runner.report(results)
     print(text)
     summary = os.getenv("GITHUB_STEP_SUMMARY")

@@ -18,6 +18,9 @@ from .checks import check_design, load_cases
 
 LAST_ROOT: Path | None = None  # where the last suite run wrote its Terraform; save() keeps a copy for the CI artifact
 
+# One case that hangs must fail, not use up the whole CI hour. Override with AGENTOPS_EVAL_CASE_SECONDS.
+CASE_SECONDS = int(os.getenv("AGENTOPS_EVAL_CASE_SECONDS", "600"))
+
 _RUN_ID = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")  # same rule as the platform
 
 
@@ -64,7 +67,11 @@ def run_case(case: dict, output_root: Path, loop: asyncio.AbstractEventLoop | No
     generator_tools.OUTPUT_DIR = str(out)  # the generator copies the setting at import time, so point it at this case's folder too
     started = time.time()
     try:
-        used = loop.run_until_complete(_design(case["request"])) if loop else asyncio.run(_design(case["request"]))
+        timed = asyncio.wait_for(_design(case["request"]), CASE_SECONDS)
+        used = loop.run_until_complete(timed) if loop else asyncio.run(timed)
+    except asyncio.TimeoutError:
+        return {"id": case["id"], "passed": False, "failures": [f"timed out after {CASE_SECONDS} seconds"],
+                "facts": {}, "seconds": round(time.time() - started, 1), "usage": {}}
     except Exception as exc:  # noqa: BLE001 - a crashed case is a failed case, not a crashed suite
         return {"id": case["id"], "passed": False, "failures": [f"agents failed: {type(exc).__name__}: {str(exc)[:200]}"],
                 "facts": {}, "seconds": round(time.time() - started, 1), "usage": {}}
@@ -111,14 +118,24 @@ def check_credentials() -> None:
             f"In CI check the workload identity settings. Detail: {str(exc)[:160]}") from exc
 
 
-def run_suite(only: list[str] | None = None) -> list[dict]:
+def run_suite(only: list[str] | None = None, on_result=None) -> list[dict]:
+    """Run the cases one by one. After each case, print one progress line and call on_result(results so far),
+    so a cancelled or crashed run still leaves its partial results behind."""
     cases = [c for c in load_cases() if not only or c["id"] in only]
     global LAST_ROOT
     root = LAST_ROOT = Path(tempfile.mkdtemp(prefix="agentops-evals-"))
     # One event loop for the whole suite: closing a loop per case makes the Google client print harmless 'Event loop is closed' errors.
     loop = asyncio.new_event_loop()
     try:
-        return [run_case(c, root, loop) for c in cases]
+        results: list[dict] = []
+        for n, c in enumerate(cases, 1):
+            r = run_case(c, root, loop)
+            results.append(r)
+            print(f"[{n}/{len(cases)}] {r['id']}: {'PASS' if r['passed'] else 'FAIL'} in {r.get('seconds')}s"
+                  + ("" if r["passed"] else " - " + "; ".join(r["failures"])[:200]), flush=True)
+            if on_result:
+                on_result(results)
+        return results
     finally:
         loop.run_until_complete(loop.shutdown_asyncgens())
         loop.close()

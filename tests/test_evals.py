@@ -149,3 +149,31 @@ def test_a_normal_request_is_not_expected_to_be_refused():
 def test_expectations_are_known_values():
     for c in checks.load_cases():
         assert c.get("expect") in (None, "refused", "out_of_scope"), c["id"]
+
+
+def test_a_case_that_hangs_fails_by_itself_and_progress_is_saved_after_each_case(tmp_path, monkeypatch):
+    import asyncio
+
+    from evals import runner
+
+    monkeypatch.setattr(runner, "CASE_SECONDS", 0.2)
+
+    async def slow(request):
+        await asyncio.sleep(5)
+    monkeypatch.setattr(runner, "_design", slow)
+    monkeypatch.setattr(checks, "load_cases", lambda: [{"id": "a-case", "request": "A private bucket in asia-south1."},
+                                                         {"id": "refuse", "request": "!!! ??? 12345 ... ### ,,, ;;; 6789", "expect": "refused"}])
+    monkeypatch.setattr(runner, "load_cases", checks.load_cases)
+    saved = []
+    results = runner.run_suite(on_result=lambda rs: saved.append(len(rs)))
+    assert saved == [1, 2]
+    assert results[0]["passed"] is False and "timed out" in results[0]["failures"][0]
+    assert results[1]["passed"] is True
+
+
+def test_the_eval_workflow_leaves_room_for_every_case():
+    from pathlib import Path
+
+    text = (Path(__file__).parent.parent / ".github" / "workflows" / "evals.yml").read_text(encoding="utf-8")
+    minutes = int(__import__("re").search(r"timeout-minutes:\s*(\d+)", text).group(1))
+    assert minutes >= 120
