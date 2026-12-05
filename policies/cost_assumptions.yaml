@@ -36,6 +36,12 @@ free_types:
   - google_compute_ha_vpn_gateway
   - google_compute_router_interface
   - google_compute_router_peer
+  - google_monitoring_dashboard
+  - google_compute_instance_template
+  - google_compute_region_health_check
+  - google_compute_network_peering
+  - google_network_connectivity_hub
+  - google_network_connectivity_spoke
   - google_dns_record_set
   - google_service_account_iam_member
   - google_storage_bucket_iam_member
@@ -91,6 +97,9 @@ resources:
   google_dns_managed_zone: {low: 0.2, high: 1, always_on: true, note: "per zone per month plus queries",
     live: {service: "Cloud DNS", sku: "Managed ?Zone", qty_low: 1, qty_high: 1}}
   google_compute_instance: {low: 5, high: 100, always_on: true, note: "depends on machine type"}
+  google_monitoring_uptime_check_config: {low: 0, high: 1, note: "the first 1 million checks a month are free"}
+  google_compute_region_instance_group_manager: {low: 10, high: 40, always_on: true, note: "the VMs it runs (two e2-micro by default), billed per hour"}
+  google_compute_region_backend_service: {low: 0, high: 2, always_on: false, note: "internal passthrough balancer; no hourly charge, data processing billed per GB"}
 sql_tier_ranges:
   db-f1-micro: [7, 12]
   db-g1-small: [25, 35]

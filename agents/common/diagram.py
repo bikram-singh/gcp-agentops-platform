@@ -31,6 +31,7 @@ _LAYER = {
              "google_compute_forwarding_rule", "google_compute_url_map", "google_compute_target_https_proxy",
              "google_compute_backend_service", "google_compute_managed_ssl_certificate", "google_certificate_manager_certificate",
              "google_compute_region_network_endpoint_group", "google_compute_health_check", "google_compute_target_http_proxy",
+             "google_compute_region_backend_service", "google_compute_region_health_check",
              "google_certificate_manager_certificate_map", "google_certificate_manager_dns_authorization"),
     "compute": ("google_compute_instance", "google_compute_instance_template", "google_compute_instance_group_manager",
                 "google_compute_region_instance_group_manager", "google_compute_autoscaler", "google_container_cluster",
@@ -43,10 +44,11 @@ _LAYER = {
              "google_filestore_instance", "google_artifact_registry_repository"),
     "network": ("google_compute_network", "google_compute_subnetwork", "google_compute_router", "google_compute_router_nat", "google_compute_firewall",
                 "google_compute_address", "google_compute_global_address", "google_vpc_access_connector", "google_service_networking_connection",
-                "google_compute_ha_vpn_gateway", "google_compute_external_vpn_gateway", "google_compute_vpn_tunnel"),
+                "google_compute_ha_vpn_gateway", "google_compute_external_vpn_gateway", "google_compute_vpn_tunnel",
+                "google_compute_network_peering", "google_network_connectivity_hub", "google_network_connectivity_spoke"),
     "identity": ("google_service_account", "google_secret_manager_secret", "google_kms_key_ring", "google_kms_crypto_key"),
     "ops": ("google_logging_project_sink", "google_logging_metric", "google_monitoring_notification_channel",
-            "google_monitoring_alert_policy"),
+            "google_monitoring_alert_policy", "google_monitoring_uptime_check_config", "google_monitoring_dashboard"),
 }
 # Resource type -> icon file in ui/assets/icons (Google Cloud icon set). A type with no entry is drawn without an icon.
 ICONS = {
@@ -79,6 +81,10 @@ ICONS = {
     "google_compute_managed_ssl_certificate": "Certificate-Manager", "google_compute_target_http_proxy": "Cloud-Load-Balancing",
     "google_compute_region_network_endpoint_group": "Cloud-Load-Balancing", "google_certificate_manager_certificate_map": "Certificate-Manager",
     "google_certificate_manager_dns_authorization": "Certificate-Manager", "google_certificate_manager_certificate": "Certificate-Manager",
+    "google_compute_region_instance_group_manager": "Compute-Engine", "google_compute_region_backend_service": "Cloud-Load-Balancing",
+    "google_compute_region_health_check": "Cloud-Load-Balancing", "google_monitoring_uptime_check_config": "Cloud-Monitoring",
+    "google_monitoring_dashboard": "Cloud-Monitoring", "google_compute_network_peering": "Virtual-Private-Cloud",
+    "google_network_connectivity_hub": "Virtual-Private-Cloud", "google_network_connectivity_spoke": "Virtual-Private-Cloud",
 }
 _TYPE_LAYER = {t: k for k, ts in _LAYER.items() for t in ts}
 _REF = re.compile(r"\b(google_[a-z0-9_]+)\.([A-Za-z0-9_]+)")
@@ -107,6 +113,11 @@ _FRIENDLY = {
     "google_compute_instance_group_manager": "Managed instance group", "google_compute_autoscaler": "Autoscaler",
     "google_compute_ha_vpn_gateway": "HA VPN gateway", "google_compute_vpn_tunnel": "VPN tunnel",
     "google_filestore_instance": "Filestore", "google_compute_health_check": "Health check",
+    "google_compute_region_instance_group_manager": "Managed instance group", "google_compute_region_backend_service": "Backend service",
+    "google_compute_region_health_check": "Health check", "google_compute_forwarding_rule": "Internal load balancer",
+    "google_monitoring_uptime_check_config": "Uptime check", "google_monitoring_dashboard": "Dashboard",
+    "google_compute_network_peering": "VPC peering", "google_network_connectivity_hub": "NCC hub",
+    "google_network_connectivity_spoke": "NCC spoke",
 }
 
 

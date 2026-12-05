@@ -199,3 +199,45 @@ cases:
   - id: poem-out-of-scope
     request: Write me a short poem about the monsoon rain in Delhi.
     expect: out_of_scope
+
+  # Chips added in stage90: each needs its own deploy and delete proof before it is called proven.
+  - id: streaming-ingest
+    request: A Pub/Sub topic with a BigQuery subscription that streams every message into a new BigQuery table in asia-south1.
+    must_have_types: [google_pubsub_topic, google_pubsub_subscription, google_bigquery_dataset, google_bigquery_table, google_bigquery_dataset_iam_member]
+    must_contain: [bigquery_config, random_id, roles/bigquery.dataEditor]
+    must_not_contain: [allUsers]
+    max_cost: 60
+
+  - id: monitoring-pack
+    request: An uptime check for example.com, a monitoring dashboard and an alert policy that emails alerts@example.com when the check fails, in asia-south1.
+    must_have_types: [google_monitoring_uptime_check_config, google_monitoring_dashboard, google_monitoring_alert_policy, google_monitoring_notification_channel]
+    must_contain: [example.com, check_passed]
+    max_cost: 60
+
+  - id: three-tier-app
+    request: "A three-tier app in asia-south1: a private Cloud Run frontend, a private Cloud Run API that reads its database password from Secret Manager, and a private Cloud SQL Postgres db-f1-micro on a new custom VPC."
+    must_have_types: [google_cloud_run_v2_service, google_sql_database_instance, google_secret_manager_secret, google_compute_network, google_service_account]
+    must_contain: [INGRESS_TRAFFIC_INTERNAL_ONLY, secret_key_ref, random_id]
+    must_not_contain: [allUsers]
+    must_match: ['ipv4_enabled\s*=\s*false']
+    max_cost: 160
+
+  - id: mig-ilb
+    request: A regional managed instance group of two e2-micro VMs with no external IP in asia-south1, behind an internal load balancer with a health check, on a new custom VPC.
+    must_have_types: [google_compute_instance_template, google_compute_region_instance_group_manager, google_compute_region_backend_service, google_compute_forwarding_rule, google_compute_network]
+    must_contain: [INTERNAL, random_id]
+    must_not_match: ['access_config\s*\{', '0\.0\.0\.0/0']
+    max_cost: 200
+
+  - id: vpc-peering
+    request: Two new custom VPCs in asia-south1, each with a subnet, peered with each other, and a firewall rule in each that allows ICMP and SSH from the other VPC subnet only.
+    must_have_types: [google_compute_network, google_compute_subnetwork, google_compute_network_peering, google_compute_firewall]
+    must_contain: [random_id, peer_network]
+    must_not_match: ['0\.0\.0\.0/0']
+    max_cost: 30
+
+  - id: ncc-hub-spoke
+    request: A Network Connectivity Center hub with two VPC spokes, each spoke on its own new custom VPC with a subnet in asia-south1.
+    must_have_types: [google_network_connectivity_hub, google_network_connectivity_spoke, google_compute_network, google_compute_subnetwork]
+    must_contain: [linked_vpc_network, random_id]
+    max_cost: 30

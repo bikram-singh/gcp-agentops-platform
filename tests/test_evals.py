@@ -68,12 +68,12 @@ def test_missing_type_and_public_access_are_caught(run_dir):
 def test_unknown_api_undeployable_type_and_protection_are_caught(run_dir):
     (run_dir / "main.tf").write_text(
         'resource "google_project_service" "k" {\n service = "kms.googleapis.com"\n}\n'
-        'resource "google_compute_forwarding_rule" "lb" {\n name = "lb"\n}\n'
+        'resource "google_compute_interconnect_attachment" "lb" {\n name = "lb"\n}\n'
         'resource "google_container_cluster" "g" {\n name = "g"\n deletion_protection = true\n}\n')
     r = checks.check_design({"id": "x"}, run_dir)
     text = " ".join(r["failures"])
     assert "unknown API name kms.googleapis.com" in text
-    assert "google_compute_forwarding_rule is not deployable" in text
+    assert "google_compute_interconnect_attachment is not deployable" in text
     assert "deletion_protection = true" in text
 
 

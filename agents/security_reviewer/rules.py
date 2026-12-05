@@ -498,6 +498,8 @@ def rule_spanner(resources):
 
 
 _NEEDS_API_ORDER = ("google_spanner_instance", "google_cloudfunctions2_function", "google_filestore_instance",
+                    "google_network_connectivity_hub", "google_network_connectivity_spoke",
+                    "google_monitoring_uptime_check_config", "google_monitoring_dashboard",
                     "google_certificate_manager_dns_authorization", "google_certificate_manager_certificate",
                     "google_compute_security_policy", "google_compute_region_network_endpoint_group")
 
@@ -557,6 +559,74 @@ def rule_filestore(resources):
         if str(attr(r.body, "deletion_protection_enabled", "false")).lower() == "true":
             out.append(Finding("FILESTORE-DESTROY", "FAIL", r.addr, "Deletion protection is on, so teardown fails.",
                                "Set deletion_protection_enabled = false."))
+    return out
+
+
+def rule_instance_template(resources):
+    """A managed instance group clones its template, so one unsafe template makes every VM unsafe."""
+    out = []
+    for r in _of(resources, "google_compute_instance_template"):
+        if any("access_config" in ni for ni in blocks(r.body, "network_interface")):
+            out.append(Finding("VM-PUBLIC-IP", "FAIL", r.addr, "The template gives every VM an external IP (access_config).",
+                               "Remove access_config from network_interface."))
+        if not any(attr(sa, "email") for sa in blocks(r.body, "service_account")):
+            out.append(Finding("VM-DEFAULT-SA", "FAIL", r.addr, "The template runs its VMs as the default compute service account.",
+                               "Create a least-privilege google_service_account and set service_account { email = ... }."))
+        if not blocks(r.body, "shielded_instance_config"):
+            out.append(Finding("VM-SHIELDED", "WARN", r.addr, "Shielded VM options are not set.",
+                               "Add shielded_instance_config { enable_secure_boot = true }."))
+    return out
+
+
+def rule_forwarding_rule(resources):
+    """A regional forwarding rule defaults to EXTERNAL, which would publish the backends on a public IP."""
+    out = []
+    for r in _of(resources, "google_compute_forwarding_rule"):
+        scheme = str(_clean(attr(r.body, "load_balancing_scheme", "EXTERNAL"))).upper()
+        if not scheme.startswith("INTERNAL"):
+            out.append(Finding("LB-EXTERNAL", "FAIL", r.addr, "The forwarding rule is external (a public IP).",
+                               'Set load_balancing_scheme = "INTERNAL" (and network, subnetwork) for an internal load balancer.'))
+    return out
+
+
+def rule_peering(resources):
+    """VPC peering is two-sided, and Google rejects peering calls on the same VPC that run at the same time."""
+    out = []
+    peers = _of(resources, "google_compute_network_peering")
+    if len(peers) == 1:
+        out.append(Finding("PEERING-ONE-SIDED", "WARN", peers[0].addr, "Only one side of the peering exists, so it stays INACTIVE.",
+                           "Create the matching google_compute_network_peering in the other VPC."))
+    ordered = sum(1 for p in peers if "google_compute_network_peering" in json.dumps(p.body.get("depends_on", ""), default=str))
+    if len(peers) >= 2 and ordered < len(peers) - 1:
+        out.append(Finding("PEERING-ORDER", "FAIL", peers[-1].addr,
+                           "The peerings are created at the same time, and Google fails one with 'operation in progress'.",
+                           "Make each later google_compute_network_peering depends_on the earlier one."))
+    return out
+
+
+def rule_ncc(resources):
+    out = []
+    for r in _of(resources, "google_network_connectivity_spoke"):
+        if not attr(r.body, "hub"):
+            out.append(Finding("NCC-HUB", "FAIL", r.addr, "The spoke is not attached to a hub.",
+                               "Set hub = google_network_connectivity_hub.<name>.id."))
+        if str(_clean(attr(r.body, "location", ""))).lower() != "global":
+            out.append(Finding("NCC-LOCATION", "FAIL", r.addr, "A VPC spoke must be in the global location.", 'Set location = "global".'))
+        if not blocks(r.body, "linked_vpc_network"):
+            out.append(Finding("NCC-SPOKE-TARGET", "FAIL", r.addr, "The spoke links nothing.",
+                               "Add linked_vpc_network { uri = google_compute_network.<name>.self_link }."))
+    return out
+
+
+def rule_bq_subscription(resources):
+    """A BigQuery subscription is rejected at creation unless the Pub/Sub service agent can already write to the table."""
+    out = []
+    for r in _of(resources, "google_pubsub_subscription"):
+        if blocks(r.body, "bigquery_config") and "google_bigquery_dataset_iam_member" not in json.dumps(r.body.get("depends_on", ""), default=str):
+            out.append(Finding("BQ-SUB-ORDER", "FAIL", r.addr,
+                               "The subscription does not wait for the Pub/Sub service agent to get write access to BigQuery.",
+                               "Grant roles/bigquery.dataEditor and roles/bigquery.metadataViewer with google_bigquery_dataset_iam_member "
+                               "and add them to depends_on."))
     return out
 
 
@@ -663,6 +733,9 @@ _NAME_ATTR = {
     "google_filestore_instance": "name", "google_compute_ha_vpn_gateway": "name", "google_compute_vpn_tunnel": "name",
     "google_container_node_pool": "name", "google_certificate_manager_certificate": "name",
     "google_certificate_manager_dns_authorization": "name", "google_certificate_manager_certificate_map": "name",
+    "google_compute_instance_template": "name", "google_compute_region_instance_group_manager": "name",
+    "google_compute_region_health_check": "name", "google_compute_region_backend_service": "name",
+    "google_compute_forwarding_rule": "name", "google_network_connectivity_hub": "name", "google_network_connectivity_spoke": "name",
 }
 
 
@@ -691,7 +764,8 @@ RULES: list[Rule] = [rule_gcp_only, rule_sql_private, rule_sql_peering, rule_ope
                      rule_sa_key, rule_bucket, rule_hardcoded_secret, rule_run_ingress, rule_cmek, rule_labels,
                      rule_hardcoded_project, rule_gke, rule_vm, rule_redis, rule_external_address, rule_dns_private,
                      rule_runs_as_own_sa, rule_firestore, rule_literal_iam_targets, rule_load_balancer, rule_spanner,
-                     rule_function, rule_vpn, rule_filestore, rule_gke_pool, rule_name_limits, rule_api_order, rule_workflow,
+                     rule_function, rule_vpn, rule_filestore, rule_instance_template, rule_forwarding_rule, rule_peering,
+                     rule_ncc, rule_bq_subscription, rule_gke_pool, rule_name_limits, rule_api_order, rule_workflow,
                      rule_type_allowlist]
 
 

@@ -108,6 +108,62 @@ Rules:
   google_certificate_manager_certificate_map and a google_certificate_manager_certificate_map_entry (hostname = the domain,
   certificates = [the certificate id]). Use the domain the request names, otherwise "example.com". Enable certificatemanager.googleapis.com.
   A managed certificate stays PROVISIONING until the DNS record shown by the authorization exists; say so in README.md.
+- Streaming ingest (Pub/Sub into BigQuery): a google_pubsub_topic, a google_bigquery_dataset (location = var.region, dataset_id with
+  underscores and the random suffix, delete_contents_on_destroy = true), a google_bigquery_table (deletion_protection = false, schema =
+  jsonencode([{ name = "data", type = "STRING", mode = "NULLABLE" }]), and add publish_time TIMESTAMP only when write_metadata = true),
+  and a google_pubsub_subscription with bigquery_config { table = "<project id>.<dataset id>.<table id>" (built with ${var.project_id} and the dataset_id and table_id
+  attributes, for example "${var.project_id}.${google_bigquery_dataset.x.dataset_id}.${google_bigquery_table.x.table_id}") write_metadata = false drop_unknown_fields = true }. The Pub/Sub service agent must be allowed to write first:
+  declare google-beta (source hashicorp/google-beta, "~> 6.0") with provider "google-beta" { project = var.project_id  region = var.region },
+  create google_project_service_identity (provider = google-beta, service = "pubsub.googleapis.com") depends_on the Pub/Sub API,
+  grant roles/bigquery.dataEditor AND roles/bigquery.metadataViewer to member = "serviceAccount:${google_project_service_identity.pubsub.email}" with
+  two google_bigquery_dataset_iam_member resources, and make the subscription depends_on both grants. Enable pubsub and bigquery.
+- Monitoring pack: a google_monitoring_notification_channel (type = "email", labels = { email_address = var.alert_email }, with
+  variable "alert_email" defaulting to the address in the request or "alerts@example.com"), a google_monitoring_uptime_check_config
+  (display_name, timeout = "10s", period = "300s", http_check { path = "/" port = 443 use_ssl = true validate_ssl = true },
+  monitored_resource { type = "uptime_url" labels = { project_id = var.project_id host = <the host in the request, otherwise "example.com"> } }),
+  a google_monitoring_alert_policy (combiner = "OR", one conditions block with condition_threshold { filter =
+  "metric.type=\\"monitoring.googleapis.com/uptime_check/check_passed\\" AND metric.label.check_id=\\"${google_monitoring_uptime_check_config.<name>.uptime_check_id}\\" AND resource.type=\\"uptime_url\\""
+  comparison = "COMPARISON_GT" threshold_value = 1 duration = "60s" trigger { count = 1 } aggregations { alignment_period = "1200s"
+  per_series_aligner = "ALIGN_NEXT_OLDER" cross_series_reducer = "REDUCE_COUNT_FALSE" group_by_fields = ["resource.label.*"] } },
+  notification_channels = [the channel id]) and a google_monitoring_dashboard whose dashboard_json is jsonencode({ displayName = "...",
+  gridLayout = { columns = "2", widgets = [ { title = "Uptime check passed", xyChart = { dataSets = [ { timeSeriesQuery = {
+  timeSeriesFilter = { filter = "metric.type=\\"monitoring.googleapis.com/uptime_check/check_passed\\" resource.type=\\"uptime_url\\""
+  aggregation = { alignmentPeriod = "300s", perSeriesAligner = "ALIGN_FRACTION_TRUE" } } } } ] } } ] } }). No deletion_protection exists on
+  these. Enable monitoring.googleapis.com and make every resource depends_on it. Never invent a real email address.
+- Three-tier app (frontend, API, database): a custom VPC with a subnet (ip_cidr_range at least /26, private_ip_google_access = true), private
+  service access (global address with purpose VPC_PEERING plus google_service_networking_connection with deletion_policy = "ABANDON"), a private
+  Cloud SQL Postgres db-f1-micro (ipv4_enabled = false, private_network, deletion_protection = var.deletion_protection, database and user), the
+  user password from random_password stored in a google_secret_manager_secret plus version, and two google_cloud_run_v2_service resources
+  (frontend and api), each with its own service account, ingress "INGRESS_TRAFFIC_INTERNAL_ONLY", image "us-docker.pkg.dev/cloudrun/container/hello",
+  deletion_protection = var.deletion_protection and lifecycle { ignore_changes = [scaling] }. The api uses direct VPC egress:
+  template { vpc_access { egress = "PRIVATE_RANGES_ONLY" network_interfaces { network = the VPC id subnetwork = the subnet id } } }, receives the
+  database host (the instance private_ip_address) and user as plain env values and the password as env { name = "DB_PASSWORD" value_source {
+  secret_key_ref { secret = the secret id version = "latest" } } }, and its service account gets roles/secretmanager.secretAccessor on that secret and
+  roles/cloudsql.client with google_project_iam_member (member the service account). The frontend gets API_URL = the api uri and its service account
+  gets roles/run.invoker on the api through google_cloud_run_v2_service_iam_member. The api service depends_on the secret version, the secret grant and the SQL
+  user. Never allUsers. The frontend is internal-only because the platform forbids public Cloud Run; say so in README.md. Enable run, sqladmin,
+  servicenetworking, secretmanager and compute. Cloud SQL takes about 10 minutes to create.
+- Managed instance group behind an internal load balancer (MIG + ILB): a custom VPC with a subnet, a service account for the VMs, a
+  google_compute_instance_template (machine_type "e2-micro", disk { source_image = "projects/debian-cloud/global/images/family/debian-12"
+  boot = true auto_delete = true disk_size_gb = 10 disk_type = "pd-standard" }, network_interface { network subnetwork } with NO access_config,
+  service_account { email scopes = ["cloud-platform"] }, shielded_instance_config { enable_secure_boot = true }, tags = ["web"], labels, and
+  metadata_startup_script that writes /srv/www/index.html and starts it with
+  "systemd-run --unit=web python3 -m http.server 80 --directory /srv/www"), a google_compute_region_instance_group_manager (region =
+  var.region, base_instance_name, target_size = 2, version { instance_template = the template id }), a google_compute_region_health_check
+  (region = var.region, tcp_health_check { port = 80 }), a google_compute_region_backend_service (region = var.region, load_balancing_scheme =
+  "INTERNAL", protocol = "TCP", health_checks = [the health check id], backend { group = the manager's instance_group, balancing_mode = "CONNECTION" }),
+  a google_compute_forwarding_rule (region = var.region, load_balancing_scheme = "INTERNAL", backend_service = the backend service id,
+  ports = ["80"], network and subnetwork set), and a google_compute_firewall that allows tcp 80 from the Google health check ranges
+  35.191.0.0/16 and 130.211.0.0/22 and from the subnet range to target_tags ["web"]. Never 0.0.0.0/0 and never an external IP (there is no Cloud NAT,
+  so the VMs need no internet). Enable compute.
+- VPC peering: two custom VPCs (auto_create_subnetworks = false) in the same project, each with one subnet with a different non-overlapping range
+  (for example 10.10.0.0/24 and 10.20.0.0/24), and two google_compute_network_peering resources, one in each direction (network = this VPC's
+  self_link, peer_network = the other VPC's self_link). The second peering must depends_on the first, because Google rejects two peering changes on the
+  same VPC at the same time. Add a google_compute_firewall in each VPC that allows icmp and tcp 22 only from the other VPC's subnet range. Enable compute.
+- Network Connectivity Center hub and spokes: enable networkconnectivity.googleapis.com and compute.googleapis.com, two custom VPCs
+  (auto_create_subnetworks = false) each with a subnet with different non-overlapping ranges, a google_network_connectivity_hub (name, description),
+  and one google_network_connectivity_spoke per VPC (name, location = "global", hub = the hub id, linked_vpc_network { uri = the VPC self_link }).
+  Every hub and spoke depends_on the Network Connectivity API. Spokes are deleted before the hub automatically because they reference it.
 - If write_terraform_files says the run_id was already deployed or is already used by another design, call it again with the
   new run_id it suggests and use that run_id everywhere after.
 - GCP resources only. Providers: only hashicorp/google (and hashicorp/random, hashicorp/archive for a Cloud Function, or hashicorp/google-beta only for google_project_service_identity, if needed).

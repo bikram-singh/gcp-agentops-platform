@@ -55,6 +55,12 @@ ALLOWED_TYPES = {
     # HA VPN between two VPCs
     "google_compute_ha_vpn_gateway", "google_compute_vpn_tunnel", "google_compute_router_interface",
     "google_compute_router_peer",
+    # Monitoring pack, MIG + internal load balancer, VPC peering, Network Connectivity Center
+    "google_monitoring_uptime_check_config", "google_monitoring_dashboard",
+    "google_compute_instance_template", "google_compute_region_instance_group_manager",
+    "google_compute_region_health_check", "google_compute_region_backend_service", "google_compute_forwarding_rule",
+    "google_compute_network_peering",
+    "google_network_connectivity_hub", "google_network_connectivity_spoke",
 }
 # Types whose provider default (or a careless setting) blocks `terraform destroy`; the sandbox must stay destroyable.
 DELETION_PROTECTED_TYPES = {
@@ -76,7 +82,7 @@ ALLOWED_APIS = {
     "aiplatform.googleapis.com", "eventarc.googleapis.com", "workflows.googleapis.com",
     "cloudfunctions.googleapis.com", "redis.googleapis.com", "firestore.googleapis.com",
     "cloudtasks.googleapis.com", "certificatemanager.googleapis.com", "spanner.googleapis.com", "file.googleapis.com",
-    "networkservices.googleapis.com", "networksecurity.googleapis.com",
+    "networkservices.googleapis.com", "networksecurity.googleapis.com", "networkconnectivity.googleapis.com",
 }
 # Read-only lookups (Terraform `data` blocks). They create nothing, so they are allowed and not counted as resources.
 # Typical use: the email of the Cloud Storage or Pub/Sub service agent, to grant it a role on a topic or key.

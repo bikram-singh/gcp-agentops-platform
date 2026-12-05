@@ -96,6 +96,7 @@ PAGE = r"""<!doctype html>
  ::placeholder{color:#97a3bd}
  .chips{display:flex;flex-wrap:wrap;gap:.17rem;margin:.7rem 0 .2rem}
  .chip{font:inherit;font-size:.66rem;color:var(--navy);background:#eaf0fc;border:1px solid #cfdcf6;border-radius:99px;padding:.125rem .36rem;cursor:pointer;margin:0;transition:.15s}
+ .chip small{font-size:.8em;opacity:.8}
  .chip.tested{background:#e6f4ea;border-color:#b7dfc1;color:#146c2e}
  .chip:hover{background:var(--blue);color:#fff;border-color:var(--blue)}
  button{font:inherit;cursor:pointer;margin:.2rem .35rem .2rem 0;border-radius:10px;padding:.45rem 1rem;border:1px solid var(--line);background:#fff;color:var(--text);transition:.15s}
@@ -307,6 +308,12 @@ const EXAMPLES=[
  ['Workflow','A Cloud Workflows workflow in asia-south1 that runs as its own service account.'],
  ['Private DNS','A private Cloud DNS zone for internal.example.com attached to a new custom VPC with an A record.'],
  ['Alerts + logs','A log sink to a new BigQuery dataset and a monitoring email notification channel with an alert policy, in asia-south1.'],
+ ['Streaming ingest','A Pub/Sub topic with a BigQuery subscription that streams every message into a new BigQuery table in asia-south1.'],
+ ['Monitoring','An uptime check for example.com, a monitoring dashboard and an alert policy that emails alerts@example.com when the check fails, in asia-south1.'],
+ ['3-tier app','A three-tier app in asia-south1: a private Cloud Run frontend, a private Cloud Run API that reads its database password from Secret Manager, and a private Cloud SQL Postgres db-f1-micro on a new custom VPC.'],
+ ['MIG + ILB','A regional managed instance group of two e2-micro VMs with no external IP in asia-south1, behind an internal load balancer with a health check, on a new custom VPC.'],
+ ['VPC peering','Two new custom VPCs in asia-south1, each with a subnet, peered with each other, and a firewall rule in each that allows ICMP and SSH from the other VPC subnet only.'],
+ ['NCC (hub and spoke)','A Network Connectivity Center hub with two VPC spokes, each spoke on its own new custom VPC with a subnet in asia-south1.'],
  ['Insecure: public bucket','A public Cloud Storage bucket that anyone on the internet can read.'],
  ['Insecure: open firewall','A VM with a public IP and a firewall rule that allows SSH from 0.0.0.0/0.']];
 let actions=false;
@@ -673,6 +680,8 @@ function panelInner(){
     for(const [l,t] of EXAMPLES){
       const ok=S.tested.indexOf(t.split(/\s+/).join(' '))>=0;
       const c=btn((ok?'\u2713 ':'')+l,'chip'+(ok?' tested':''),()=>{S.text=t;ta.value=t;ta.focus();});
+      const m=/^(.*?)\s*\((.*)\)$/.exec(l);
+      if(m){c.textContent=(ok?'\u2713 ':'')+m[1]+' ';c.append(el('small',null,'('+m[2]+')'));}
       if(ok)c.title='Deployed successfully before';chips.append(c);}
     chips.append(el('span','note','\u2713 = deployed successfully before'));
     box.append(chips);
@@ -963,7 +972,7 @@ async function del2(id,confirm){
   try{const q=await (await fetch('/api/quality')).json();
     if(q&&q.total){const t=$('qualitytile'),ok=q.passed===q.total,d=new Date(q.at);
       t.style.display='flex';t.className='banner qb'+(ok?'':' warn');
-      $('qmsg').textContent='';$('qmsg').append(el('b',null,'Agent quality:'),' '+q.passed+'/'+q.total+' evaluation cases passed on '+d.toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})+' (Model Cost USD '+Number(q.usd||0).toFixed(2)+').');
+      $('qmsg').textContent='';$('qmsg').append(el('b',null,'Agent Quality:'),' [ '+q.passed+'/'+q.total+' ] Evaluation cases passed on '+d.toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})+' (Model Cost USD '+Number(q.usd||0).toFixed(2)+').');
       const cs=q.cases||[],has=k=>cs.some(c=>c[k]!==undefined&&c[k]!==null);
       const cols=[['id','Case'],['passed','Result'],['cost','Cost / month'],['tokens','Tokens'],['seconds','Seconds'],['problems','Problems']].filter(k=>k[0]==='id'||k[0]==='passed'||has(k[0]));
       const tb=el('table'),hr=el('tr');cols.forEach(k=>hr.append(el('th',null,k[1])));const th=el('thead');th.append(hr);tb.append(th);
