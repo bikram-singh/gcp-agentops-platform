@@ -411,6 +411,14 @@ def rule_name_limits(resources):
     return out
 
 
+def rule_workflow(resources):
+    """google_workflows_workflow protects itself by default, and a protected workflow cannot be destroyed."""
+    return [Finding("WORKFLOW-DESTROY", "FAIL", r.addr, "deletion_protection is on (the provider default), so teardown fails.",
+                    "Set deletion_protection = false.")
+            for r in _of(resources, "google_workflows_workflow")
+            if str(attr(r.body, "deletion_protection", "true")).lower() != "false"]
+
+
 def rule_spanner(resources):
     out = []
     for r in _of(resources, "google_spanner_instance"):
@@ -620,7 +628,7 @@ RULES: list[Rule] = [rule_gcp_only, rule_sql_private, rule_sql_peering, rule_ope
                      rule_sa_key, rule_bucket, rule_hardcoded_secret, rule_run_ingress, rule_cmek, rule_labels,
                      rule_hardcoded_project, rule_gke, rule_vm, rule_redis, rule_external_address, rule_dns_private,
                      rule_runs_as_own_sa, rule_firestore, rule_literal_iam_targets, rule_load_balancer, rule_spanner,
-                     rule_function, rule_vpn, rule_filestore, rule_gke_pool, rule_name_limits, rule_api_order]
+                     rule_function, rule_vpn, rule_filestore, rule_gke_pool, rule_name_limits, rule_api_order, rule_workflow]
 
 
 def quick_findings(directory: Path) -> list[dict]:

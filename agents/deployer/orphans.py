@@ -24,6 +24,8 @@ from .tools import live_runs, sandbox_project
 
 URL = "https://cloudasset.googleapis.com/v1/projects/{p}:searchAllResources"
 GRACE = timedelta(minutes=20)
+# Cloud KMS keys and key rings can never be deleted (Google only lets their versions be destroyed), so they are not leftovers.
+NOT_DELETABLE = {"cloudkms.googleapis.com/CryptoKey", "cloudkms.googleapis.com/KeyRing", "cloudkms.googleapis.com/CryptoKeyVersion"}
 
 
 def _file() -> Path:
@@ -69,6 +71,8 @@ def find_orphans(project: str, live: set[str], now: datetime | None = None, sess
         for item in body.get("results", []):
             seen += 1
             run = (item.get("labels") or {}).get(LABEL_KEY)
+            if item.get("assetType") in NOT_DELETABLE:
+                continue
             if not run or run in live_labels:
                 continue
             changed = _parse_time(item.get("updateTime")) or _parse_time(item.get("createTime"))

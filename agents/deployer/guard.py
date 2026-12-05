@@ -60,7 +60,7 @@ ALLOWED_TYPES = {
 DELETION_PROTECTED_TYPES = {
     "google_container_cluster", "google_bigquery_table", "google_cloud_run_v2_service",
     "google_cloud_run_v2_job", "google_compute_instance", "google_redis_instance", "google_spanner_database",
-    "google_filestore_instance",
+    "google_filestore_instance", "google_workflows_workflow",
 }
 PRIMITIVE_ROLES = {"roles/owner", "roles/editor"}
 # Google APIs that google_project_service may enable. A wrong name (for example kms.googleapis.com instead of

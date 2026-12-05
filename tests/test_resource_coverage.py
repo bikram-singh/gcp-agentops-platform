@@ -615,3 +615,14 @@ resource "google_compute_global_forwarding_rule" "f" {
 }
 """
     assert "ARMOR-QUOTA" not in ids(review(tmp_path, tf), "FAIL")
+
+
+def test_workflow_must_not_be_protected_in_the_design(tmp_path):
+    tf = 'resource "google_workflows_workflow" "w" {\n  name = "w-${random_id.suffix.hex}"\n}\n'
+    assert "WORKFLOW-DESTROY" in ids(review(tmp_path, tf), "FAIL")
+    ok = tf.replace("}\n", "  deletion_protection = false\n}\n")
+    assert "WORKFLOW-DESTROY" not in ids(review(tmp_path, ok), "FAIL")
+
+
+def test_guard_blocks_a_protected_workflow():
+    assert "google_workflows_workflow" in guard.DELETION_PROTECTED_TYPES

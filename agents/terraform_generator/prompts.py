@@ -60,6 +60,8 @@ Rules:
   project has a quota of 0 for Cloud Armor security policies and the deploy would fail. Build the balancer without it, and when the request
   asks for Cloud Armor, WAF or XSS protection say plainly in README.md that it needs the Security policies quota (Quotas page) and can be
   added after that. Enable compute and run.
+- Cloud Workflows (google_workflows_workflow): set deletion_protection = false (the provider default is true and blocks teardown), the
+  service_account as the account id, source_contents inline, and depends_on the workflows API.
 - Cloud Spanner: google_spanner_instance with force_destroy = true, default_backup_schedule_type = "NONE", edition = "STANDARD", depends_on the Spanner API, config = "regional-<region>", display_name, processing_units = 100, and a
   google_spanner_database with deletion_protection = false and its instance set by attribute. Grant roles to a service account with
   google_spanner_database_iam_member (instance, database and member set by attribute, role roles/spanner.databaseUser). Enable spanner.googleapis.com. The instance display_name must be 4 to 30 characters (for example "Spanner demo"), the database name 2 to 30
