@@ -85,8 +85,8 @@ def test_bad_config_flags_expected_rules(tmp_path):
     r = run(tmp_path, BAD)
     assert r["verdict"] == "FIX"
     assert {"SQL-PRIVATE", "SQL-PEERING", "OPEN-CIDR", "PUBLIC-IAM", "PRIMITIVE-ROLE",
-            "SA-KEY", "BUCKET-UBLA", "HARDCODED-SECRET"} <= ids(r, "FAIL")
-    assert {"BUCKET-PAP", "CMEK", "LABELS", "HARDCODED-PROJECT"} <= ids(r, "WARN")
+            "SA-KEY", "BUCKET-UBLA", "HARDCODED-SECRET", "HARDCODED-PROJECT"} <= ids(r, "FAIL")
+    assert {"BUCKET-PAP", "CMEK", "LABELS"} <= ids(r, "WARN")
 
 
 def test_missing_peering_is_the_observed_gap(tmp_path):

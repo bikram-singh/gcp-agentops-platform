@@ -339,7 +339,7 @@ def test_design_that_writes_nothing_fails_loudly_and_never_reuses_an_old_run(tmp
     job = {"steps": []}
     import pytest
 
-    with pytest.raises(RuntimeError, match="architect: Which region"):
+    with pytest.raises(RuntimeError, match="needs more detail.*Which region"):
         actions._design_work("A Cloud Spanner instance")(job)
     assert (old / "REQUEST.txt").read_text() == "original request"
     assert "run_id" not in job

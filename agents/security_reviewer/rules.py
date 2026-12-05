@@ -110,6 +110,12 @@ _IMPLICIT_PROVIDERS = {"google", "google-beta", "random", "archive"}
 _EXEC_TYPES = {"null_resource", "local_file", "local_sensitive_file"}
 
 
+_FILE_FUNCS = re.compile(r"\b(file|filebase64|filebase64sha\d+|filemd5|filesha\d+|fileexists|fileset|templatefile)\(")
+_PROVIDER_FORBIDDEN = {"credentials", "access_token", "impersonate_service_account", "impersonate_service_account_delegates",
+                       "billing_project", "user_project_override", "request_reason", "universe_domain"}
+_SECRET_VAR = re.compile(r"(password|passwd|secret|token|api_?key|private_?key|credential)", re.I)
+
+
 def check_docs(docs: list[tuple[str, dict]]) -> list[Finding]:
     """Checks on raw HCL: anything that could run code on the machine that applies the plan."""
     out: list[Finding] = []
@@ -133,6 +139,38 @@ def check_docs(docs: list[tuple[str, dict]]) -> list[Finding]:
                         if out_path.startswith(("/", "~")) or ".." in out_path or ":" in out_path:
                             out.append(Finding("ARCHIVE-PATH", "FAIL", fname, "archive_file output_path must be a plain relative path.",
                                                'Use output_path = "${path.module}/function-source.zip".'))
+        from agents.deployer.guard import ALLOWED_DATA_TYPES  # late import: the deployer package imports this module
+
+        for block in doc.get("data", []):
+            for dtype in block:
+                if _clean(dtype) not in ALLOWED_DATA_TYPES and _clean(dtype) != "external":
+                    out.append(Finding("DATA-ALLOWLIST", "FAIL", fname, f"data \"{_clean(dtype)}\" is not an allowed lookup.",
+                                       "Remove it. Only a few project lookups and archive_file are allowed."))
+        for tblock in blocks({"terraform": doc.get("terraform", [])}, "terraform"):
+            if fname != "_backend.tf" and (blocks(tblock, "backend") or blocks(tblock, "cloud")):  # _backend.tf is written by the platform
+                out.append(Finding("NO-BACKEND", "FAIL", fname, "A backend block would send the state somewhere else.",
+                                   "Remove the backend block. The platform stores state itself."))
+        for pblock in doc.get("provider", []):
+            for pname, body in (pblock.items() if isinstance(pblock, dict) else []):
+                body = body if isinstance(body, dict) else {}
+                for key in body:
+                    if _clean(key) in _PROVIDER_FORBIDDEN:
+                        out.append(Finding("PROVIDER-CONFIG", "FAIL", fname,
+                                           f"provider \"{_clean(pname)}\" sets {_clean(key)}, which changes who or where Terraform acts.",
+                                           "Keep only project = var.project_id and region = var.region in the provider block."))
+                proj = _clean(body.get("project")) if "project" in body else None
+                if isinstance(proj, str) and proj and not is_ref(proj):
+                    out.append(Finding("PROVIDER-CONFIG", "FAIL", fname, "The provider block has a literal project.",
+                                       "Use project = var.project_id."))
+        for vblock in doc.get("variable", []):
+            for vname, vbody in (vblock.items() if isinstance(vblock, dict) else []):
+                default = _clean(vbody.get("default")) if isinstance(vbody, dict) and "default" in vbody else None
+                if _SECRET_VAR.search(_clean(vname)) and isinstance(default, str) and default and not is_ref(default):
+                    out.append(Finding("HARDCODED-SECRET", "FAIL", fname, f"Variable '{_clean(vname)}' has a literal secret as its default.",
+                                       "Remove the default and mark the variable sensitive, or use random_password."))
+        if _FILE_FUNCS.search(json.dumps(doc, default=str)):
+            out.append(Finding("NO-LOCAL-FILES", "FAIL", fname, "file(), templatefile() and similar read files from the machine running Terraform.",
+                               "Write the content inline in the configuration."))
         if any(_clean(k) == "provisioner" for k, _ in walk(doc.get("resource", []))):
             out.append(Finding("NO-EXEC", "FAIL", fname, "A provisioner block runs commands during apply.",
                                "Remove every provisioner block."))
@@ -289,7 +327,7 @@ def rule_hardcoded_project(resources):
     for r in resources:
         p = attr(r.body, "project")
         if isinstance(p, str) and p and not is_ref(p):
-            out.append(Finding("HARDCODED-PROJECT", "WARN", r.addr, "Project ID is a literal string.", "Use var.project_id."))
+            out.append(Finding("HARDCODED-PROJECT", "FAIL", r.addr, "Project ID is a literal string.", "Use var.project_id."))
     return out
 
 
@@ -417,6 +455,15 @@ def rule_workflow(resources):
                     "Set deletion_protection = false.")
             for r in _of(resources, "google_workflows_workflow")
             if str(attr(r.body, "deletion_protection", "true")).lower() != "false"]
+
+
+def rule_type_allowlist(resources):
+    """A resource type the deploy guard would refuse. Catching it here lets the generator swap it before anything is planned."""
+    from agents.deployer.guard import ALLOWED_TYPES  # imported late: the deployer package imports this module
+
+    return [Finding("TYPE-ALLOWLIST", "FAIL", r.addr, f"{r.type} is not a resource type this platform can deploy.",
+                    "Leave it out and list it under assumptions, or use a supported resource type instead.")
+            for r in resources if r.type not in ALLOWED_TYPES]
 
 
 def rule_spanner(resources):
@@ -644,7 +691,8 @@ RULES: list[Rule] = [rule_gcp_only, rule_sql_private, rule_sql_peering, rule_ope
                      rule_sa_key, rule_bucket, rule_hardcoded_secret, rule_run_ingress, rule_cmek, rule_labels,
                      rule_hardcoded_project, rule_gke, rule_vm, rule_redis, rule_external_address, rule_dns_private,
                      rule_runs_as_own_sa, rule_firestore, rule_literal_iam_targets, rule_load_balancer, rule_spanner,
-                     rule_function, rule_vpn, rule_filestore, rule_gke_pool, rule_name_limits, rule_api_order, rule_workflow]
+                     rule_function, rule_vpn, rule_filestore, rule_gke_pool, rule_name_limits, rule_api_order, rule_workflow,
+                     rule_type_allowlist]
 
 
 def quick_findings(directory: Path) -> list[dict]:

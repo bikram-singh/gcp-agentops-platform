@@ -1,5 +1,6 @@
 """Observer tools: verify a deployment converged and write the audit record. Read-only."""
 import json
+from datetime import datetime, timezone
 import re
 from pathlib import Path
 
@@ -47,8 +48,15 @@ def check_deployment(run_id: str) -> dict:
     except Exception as exc:  # noqa: BLE001
         return {"healthy": False, "error": f"{type(exc).__name__}: {exc}"}
     converged = drift.returncode == 0
+    healthy = converged and bool(resources) and not wrong_project
+    try:  # the page reads this file for its Health and Drift tiles, so they never depend on how the agent words its report
+        (run_dir / "OBSERVED.json").write_text(json.dumps({
+            "healthy": healthy, "drift_detected": drift.returncode == 2, "plan_failed": drift.returncode == 1,
+            "resources": len(resources), "at": datetime.now(timezone.utc).isoformat()}), encoding="utf-8")
+    except OSError:
+        pass
     return {
-        "healthy": converged and bool(resources) and not wrong_project,
+        "healthy": healthy,
         "wrong_project": wrong_project,
         "resources_in_state": len(resources),
         "by_type": by_type,

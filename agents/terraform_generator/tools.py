@@ -10,6 +10,8 @@ import shutil
 import subprocess
 from pathlib import Path
 
+from google.adk.tools import ToolContext
+
 from agents.common import hosting
 from agents.common.config import OUTPUT_DIR
 
@@ -23,7 +25,17 @@ def _run_dir(run_id: str) -> Path:
     return Path(OUTPUT_DIR) / run_id
 
 
-def write_terraform_files(run_id: str, files: dict[str, str]) -> dict:
+def _session_id(tool_context) -> str:
+    try:
+        return str(tool_context.session.id)
+    except Exception:  # noqa: BLE001 - called directly (tests, scripts): no session, no ownership check
+        return ""
+
+
+OWNER_FILE = "DESIGN_OWNER.txt"
+
+
+def write_terraform_files(run_id: str, files: dict[str, str], tool_context: ToolContext = None) -> dict:
     """Write generated Terraform files to disk for a run.
 
     Args:
@@ -46,6 +58,13 @@ def write_terraform_files(run_id: str, files: dict[str, str]) -> dict:
     if used:
         return {"status": "error", "error": f"run_id {run_id!r} was already deployed (or a deploy was attempted), so its "
                 f"Terraform state is tied to the old files. Use a new run_id, for example {run_id + '-2'!r}."}
+    owner = _session_id(tool_context)
+    if owner and target.is_dir() and any(target.glob("*.tf")):
+        marker = target / OWNER_FILE
+        mine = marker.is_file() and marker.read_text(encoding="utf-8").strip() == owner
+        if not mine:  # another design (maybe another person's) already holds this run id: never overwrite it
+            return {"status": "error", "error": f"run_id {run_id!r} is already used by another design that has not been "
+                    f"deployed. Use a new run_id, for example {run_id + '-2'!r}."}
     target.mkdir(parents=True, exist_ok=True)
     # A redesign replaces the whole run: drop old files and any earlier plan or approval so nothing stale is mixed in.
     for old in list(target.glob("*.tf")) + [target / n for n in ("tfplan", "plan_summary.json", "APPROVAL.json")]:
@@ -54,6 +73,8 @@ def write_terraform_files(run_id: str, files: dict[str, str]) -> dict:
     for name, content in files.items():
         (target / name).write_text(content, encoding="utf-8", newline="\n")
         written.append(name)
+    if owner:
+        (target / OWNER_FILE).write_text(owner, encoding="utf-8")
     return {"status": "ok", "directory": str(target), "written": sorted(written)}
 
 

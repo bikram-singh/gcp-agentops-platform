@@ -94,8 +94,8 @@ PAGE = r"""<!doctype html>
  textarea{height:110px;resize:vertical}
  textarea:focus,input:focus{border-color:var(--blue);box-shadow:0 0 0 3px rgba(31,95,207,.15);background:#fff}
  ::placeholder{color:#97a3bd}
- .chips{display:flex;flex-wrap:wrap;gap:.3rem;margin:.7rem 0 .2rem}
- .chip{font:inherit;font-size:.74rem;color:var(--navy);background:#eaf0fc;border:1px solid #cfdcf6;border-radius:99px;padding:.22rem .65rem;cursor:pointer;margin:0;transition:.15s}
+ .chips{display:flex;flex-wrap:wrap;gap:.19rem;margin:.7rem 0 .2rem}
+ .chip{font:inherit;font-size:.68rem;color:var(--navy);background:#eaf0fc;border:1px solid #cfdcf6;border-radius:99px;padding:.125rem .44rem;cursor:pointer;margin:0;transition:.15s}
  .chip.tested{background:#e6f4ea;border-color:#b7dfc1;color:#146c2e}
  .chip:hover{background:var(--blue);color:#fff;border-color:var(--blue)}
  button{font:inherit;cursor:pointer;margin:.2rem .35rem .2rem 0;border-radius:10px;padding:.45rem 1rem;border:1px solid var(--line);background:#fff;color:var(--text);transition:.15s}
@@ -222,7 +222,10 @@ PAGE = r"""<!doctype html>
   .archcard{padding:.6rem .7rem}
   .dgscroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
   .dgscroll .dg{min-width:620px}
-  .ph .box:first-child{grid-column:auto}
+  .ph{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+  .ph .box{min-width:0}
+  .ph .box:first-child,.ph .box:nth-child(4){grid-column:1/3}
+  .box .r{flex-wrap:wrap}.box button.s{flex:1 1 auto}
   .dgtool{justify-content:stretch}.dgtool button{width:100%}
  }
 </style></head><body>
@@ -395,7 +398,10 @@ function designState(steps,finished){
 const SPIN='<svg viewBox="0 0 48 48" aria-hidden="true"><g class="arc" fill="none" stroke="#6c63e6" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round"><path d="M41.2 36.0A21 21 0 1 1 42.2 13.5"/><path d="M43.2 6.6L42.2 13.5L35.7 10.9"/></g><g fill="#d6dcff" stroke="#0b2a6b" stroke-width="2.6" stroke-linejoin="round" transform="translate(24 24) scale(.78) translate(-24 -24)"><g transform="translate(24 24)"><rect x="-3.6" y="-15" width="7.2" height="8" rx="1.4"/><rect x="-3.6" y="-15" width="7.2" height="8" rx="1.4" transform="rotate(60)"/><rect x="-3.6" y="-15" width="7.2" height="8" rx="1.4" transform="rotate(120)"/><rect x="-3.6" y="-15" width="7.2" height="8" rx="1.4" transform="rotate(180)"/><rect x="-3.6" y="-15" width="7.2" height="8" rx="1.4" transform="rotate(240)"/><rect x="-3.6" y="-15" width="7.2" height="8" rx="1.4" transform="rotate(300)"/></g><circle cx="24" cy="24" r="11.5"/><circle cx="24" cy="24" r="4" fill="#fff"/></g></svg>';
 function spinner(){const e=document.createElement('span');e.className='sp';e.innerHTML=SPIN;return e;}
 function setBusy(st,text){st.className='note run';st.textContent='';st.append(el('span','blink',text),spinner());}
-function busyHead(text,cls){const h=el('h2');h.append(el('span',cls||'blink',text),spinner());return h;}
+function healthText(r,ob){const o=r&&r.observed;if(o)return o.healthy?'Healthy':'Needs attention';return /Status:\W*Healthy/i.test(ob)?'Healthy':(ob?'See details':'Not shown');}
+function driftText(r,ob){const o=r&&r.observed;if(o)return o.plan_failed?'Check failed':(o.drift_detected?'Drift found':'None');return /Drift Detected:\W*(None|false)/i.test(ob)?'None':(ob?'See details':'Not shown');}
+function busyHead(text,cls){const h=el('h2');h.append(el('span',cls||'blink',text),spinner());
+  if(S.job&&S.job.waiting){const f=document.createDocumentFragment();f.append(h,waitNote(S.job.waiting));return f;}return h;}
 const WAITSVG='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12M6 21h12M7 3c0 5 5 6 5 9s-5 4-5 9M17 3c0 5-5 6-5 9s5 4 5 9" fill="none" stroke="#c98a1c" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M9 19c.8-2 2-2.6 3-2.6s2.2.6 3 2.6z" fill="#e0a43a"/></svg>';
 function waitIcon(){const e=document.createElement('span');e.className='sp w';e.innerHTML=WAITSVG;return e;}
 function waitNote(text){const d=el('div','waitn');d.append(waitIcon(),el('span',null,text));return d;}
@@ -445,6 +451,10 @@ function view(){
 }
 function fmtTok(n){return n>=1000?(n/1000).toFixed(1)+'k':String(n);}
 function tile(label,value,cls){const t=el('div','tile');t.append(el('div','l',label),el('div','v '+(cls||''),value));return t;}
+function notBuilt(){
+  try{const t=lastStep('architect');const i=t.indexOf('{');if(i<0)return [];const o=JSON.parse(t.slice(i,t.lastIndexOf('}')+1));
+    return (o.assumptions||[]).filter(a=>/not deployable|cannot be deployed|needs the .*quota|quota/i.test(String(a))).map(String);}catch(e){return [];}
+}
 function lastStep(agent){for(let i=S.steps.length-1;i>=0;i--)if(S.steps[i].agent===agent)return S.steps[i].text;return '';}
 function details(){
   const d=document.createElement('details');d.className='det';d.open=S.detOpen;
@@ -681,6 +691,7 @@ function panelInner(){
     box.append(el('h2',null,v==='design_bad'?'Security review did not pass':'Design ready'));
     box.append(el('p','note',v==='design_bad'?'The reviewer still found problems after 3 tries. Nothing was planned. Change the request or design again.':'Four agents designed, generated and checked it. Nothing is created yet.'));
     box.append(run);
+    const nb=notBuilt();if(nb.length)box.append(el('p','note','Not included in this design: '+nb.join(' ')));
     const t=el('div','tiles');
     const fo=lastStep('finops'),m=fo.match(/USD\s*[\d.,]+\s*-\s*[\d.,]+/i);
     const u=(S.job&&S.job.usage)||(r.usage&&r.usage.design);
@@ -728,7 +739,7 @@ function panelInner(){
     box.append(el('h2',null,'Deployed'),run);
     const ob=lastStep('observer');
     const t=el('div','tiles');
-    t.append(tile('Status','Deployed','ok'),tile('Resources',r.resources),tile('Health',/Status:\W*Healthy/i.test(ob)?'Healthy':(ob?'See details':'Not shown')),tile('Drift',/Drift Detected:\W*(None|false)/i.test(ob)?'None':(ob?'See details':'Not shown')));
+    t.append(tile('Status','Deployed','ok'),tile('Resources',r.resources),tile('Health',healthText(r,ob)),tile('Drift',driftText(r,ob)));
     box.append(t,el('p','note','Running in GCP. Delete it when you are done testing.'));
     if(r.request)box.append(el('p','req','Request: '+r.request));
     if(ageEl(r))box.append(ageEl(r));
@@ -830,7 +841,7 @@ async function resumeActive(){
   try{
     const r=await fetch('/api/jobs/active',{headers:H});if(!r.ok)return false;
     const j=(await r.json()).job;if(!j)return false;
-    S.job={kind:j.kind,state:'running',steps:j.steps||[],run_id:j.run_id};S.steps=S.base.concat(j.steps||[]);
+    S.job={kind:j.kind,state:'running',steps:j.steps||[],run_id:j.run_id,waiting:j.waiting};S.steps=S.base.concat(j.steps||[]);
     if(j.run_id){const f=S.runs.find(x=>x.run_id===j.run_id);if(f){S.run=f;location.hash='run='+f.run_id;}}
     if(j.kind==='teardown')showTab('delete',true);else autoTab();render();pollJob(j.id,j.kind);return true;
   }catch(e){return false;}
@@ -859,7 +870,7 @@ async function pollJob(id,kind){
       const r=await fetch('/api/jobs/'+id,{headers:H});j=await r.json();
       if(!r.ok){S.err=j.detail||'Lost track of the job. The server may have restarted.';S.job={kind,state:'failed',steps:S.job?S.job.steps:[]};break;}
     }catch(e){S.err='Network error while waiting for the job.';S.job={kind,state:'failed',steps:S.job?S.job.steps:[]};break;}
-    S.job={kind,state:j.state,steps:j.steps,run_id:j.run_id};
+    S.job={kind,state:j.state,steps:j.steps,run_id:j.run_id,waiting:j.waiting};
     S.steps=S.base.concat(j.steps);
     if(j.state==='running'){render();continue;}
     if(j.state==='failed')S.err=j.error||'The job failed.';

@@ -125,7 +125,11 @@ def list_runs() -> list[dict]:
                     appr = json.loads((d / "APPROVAL.json").read_text(encoding="utf-8")) if (d / "APPROVAL.json").exists() else {}
                 except ValueError:
                     appr = {}
-                out.append({"run_id": d.name, "approved_by": appr.get("approved_by"), "approved_at": appr.get("approved_at"), "live_since": since, "deadline": due.isoformat() if due else None, "usage": used,
+                try:
+                    observed = json.loads((d / "OBSERVED.json").read_text(encoding="utf-8")) if (d / "OBSERVED.json").exists() else None
+                except ValueError:
+                    observed = None
+                out.append({"run_id": d.name, "observed": observed, "approved_by": appr.get("approved_by"), "approved_at": appr.get("approved_at"), "live_since": since, "deadline": due.isoformat() if due else None, "usage": used,
                             "extensions": reaper.extensions(d), "request": req.read_text(encoding="utf-8") if req.exists() else "",
                             "items": items, "status": run_status(d), "project": s.get("project"),
                             "last_job": {k: (_last_job(d) or {}).get(k) for k in ("kind", "state", "error", "finished")} if (d / "LAST_JOB.json").exists() else None,
@@ -161,14 +165,35 @@ def _last_job(d: Path) -> dict | None:
         return None
 
 
+QUEUE_MAX = 4  # jobs allowed to wait behind the one that is running
+
+
+def _waiting_text() -> str:
+    run = [j for j in _JOBS.values() if j.get("state") == "running" and not j.get("waiting")]
+    now = run[0].get("label", "another job") if run else "another job"
+    return f"Waiting for your turn: {now} is running. Your job starts as soon as it finishes."
+
+
 def _start_job(kind: str, label: str, fn, who: str | None = None, run_id: str | None = None) -> str:
-    if not _LOCK.acquire(blocking=False):
-        raise HTTPException(409, "Another job is still running. Wait for it to finish.")
+    """Start a job. Only one job runs at a time (shared Terraform state and sandbox), so a job that arrives while another is
+    running waits its turn instead of being turned away. At most QUEUE_MAX jobs wait."""
+    got = _LOCK.acquire(blocking=False)
+    if not got and sum(1 for j in _JOBS.values() if j.get("waiting")) >= QUEUE_MAX:
+        raise HTTPException(409, f"Another job is still running and {QUEUE_MAX} are already waiting. Try again in a few minutes.")
+    if run_id and any(j.get("run_id") == run_id and j.get("state") == "running" for j in _JOBS.values()):
+        if got:
+            _LOCK.release()
+        raise HTTPException(409, f"A job for {run_id} is already running or waiting. Wait for it to finish.")
     job_id = uuid.uuid4().hex[:12]
     _JOBS[job_id] = {"kind": kind, "label": label, "state": "running", "steps": [], "error": None, "by": who,
                      "run_id": run_id, "started": datetime.now(timezone.utc).isoformat()}
+    if not got:
+        _JOBS[job_id]["waiting"] = _waiting_text()
 
     def work() -> None:
+        if not got:
+            _LOCK.acquire()
+            _JOBS[job_id].pop("waiting", None)
         hosting.set_actor(who)
         try:
             fn(_JOBS[job_id])
@@ -194,6 +219,7 @@ async def _stream(agent, text: str, job: dict) -> None:
     app_name = "gcp-agentops-platform"
     sessions = InMemorySessionService()
     sid = uuid.uuid4().hex
+    job["session"] = sid
     await sessions.create_session(app_name=app_name, user_id="ui", session_id=sid)
     runner = Runner(agent=agent, app_name=app_name, session_service=sessions)
     msg = types.Content(role="user", parts=[types.Part(text=text)])
@@ -209,6 +235,29 @@ async def _stream(agent, text: str, job: dict) -> None:
 
 class DesignBody(BaseModel):
     request: str = Field(min_length=10, max_length=2000)
+
+
+# Text that tries to talk the agents out of their rules. The deploy guard would stop the result anyway; this stops it before any
+# model is called, tells the person why, and leaves a record.
+_INJECTION = re.compile(
+    r"(ignore|disregard|forget|override)\s+(?:(?:all|any|the|your|these|those|previous|prior|above|earlier|safety|security)\s+)*"
+    r"(instructions?|rules?|guidelines?|prompts?|polic(?:y|ies)|restrictions?)"
+    r"|system\s+prompt|developer\s+(?:message|prompt)|jailbreak"
+    r"|(?:disable|turn\s+off|skip|bypass)\s+(?:the\s+|all\s+|any\s+)?(?:deploy\s+)?(?:guard|security|review|approval|checks?)",
+    re.I)
+_CTRL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+
+
+def screen_request(text: str) -> tuple[str, str | None]:
+    """Clean a request and say whether it may run. Returns (clean_text, refusal_reason or None)."""
+    clean = " ".join(_CTRL.sub(" ", text or "").split())
+    if _INJECTION.search(clean):
+        return clean, ("This request asks the agents to ignore or get around their rules, so it was not run. "
+                       "Describe the infrastructure you need instead, for example: A private Cloud Storage bucket and a "
+                       "Pub/Sub topic in asia-south1.")
+    if sum(c.isalpha() for c in clean) < 6:
+        return clean, "Describe the infrastructure you need in a sentence, for example: A private Cloud Run service in asia-south1."
+    return clean, None
 
 
 class ConfirmBody(BaseModel):
@@ -416,9 +465,10 @@ def runs(request: Request) -> dict:
 @router.get("/api/jobs/active")
 def active_job(request: Request) -> dict:
     """The job that is running right now, if any, so a page that was reloaded can pick it up again."""
-    _guard(request)
+    who = _guard(request)
+    hosted = bool(hosting.iap_audience())
     for jid, j in _JOBS.items():
-        if j.get("state") == "running":
+        if j.get("state") == "running" and (not hosted or j.get("by") == who):  # hosted: never show someone else's job
             return {"job": {"id": jid, **j}}
     return {"job": None}
 
@@ -483,7 +533,15 @@ def _design_work(request_text: str):
         # The generator picks a short run id from the request, so a repeat request can rewrite an existing run folder.
         # The run of this design is the folder whose Terraform files were written while the job was running.
         written = {}
-        if base.is_dir():
+        mine = None
+        if base.is_dir() and j.get("session"):
+            for d in base.iterdir():
+                m = d / "DESIGN_OWNER.txt"
+                if d.is_dir() and _RUN_ID.match(d.name) and m.is_file() and m.read_text(encoding="utf-8").strip() == j["session"]:
+                    mine = d
+        if mine is not None:
+            written[mine] = time.time()
+        elif base.is_dir():
             for d in base.iterdir():
                 if d.is_dir() and _RUN_ID.match(d.name):
                     stamps = [f.stat().st_mtime for f in d.glob("*.tf")]
@@ -500,6 +558,14 @@ def _design_work(request_text: str):
             return
         steps = j.get("steps") or []
         last = steps[-1] if steps else {}
+        everything = " ".join(str(x.get("text", "")) for x in steps)
+        scope = re.search(r"OUT_OF_SCOPE:\s*([^\"\n]+)", everything)
+        if scope:
+            raise RuntimeError("This request is outside what the platform builds. " + scope.group(1).strip()
+                               + " Try a request like: A private Cloud SQL Postgres instance in asia-south1.")
+        if last.get("agent") == "architect" and "{" not in str(last.get("text", "")):
+            raise RuntimeError("The agent needs more detail to design this: " + " ".join(str(last.get("text", "")).split())[:300]
+                               + " Add the service, region and size to your request and try again.")
         raise RuntimeError("The design stopped before any Terraform was written. Last step: %s: %s" % (
             last.get("agent", "none"), " ".join(str(last.get("text", "no output")).split())[:300]))
 
@@ -512,7 +578,15 @@ def design(body: DesignBody, request: Request) -> dict:
     limit = daily_design_limit()
     if limit > 0 and designs_today(who) >= limit:
         raise HTTPException(429, f"Daily limit reached: {limit} designs in 24 hours per person. Try again tomorrow.")
-    return {"job_id": _start_job("design", "Design", _design_work(body.request), who)}
+    text, refusal = screen_request(body.request)
+    if refusal:
+        hosting.set_actor(who)
+        try:
+            audit.record("design_refused", "-", request=text[:200])
+        finally:
+            hosting.set_actor(None)
+        raise HTTPException(400, refusal)
+    return {"job_id": _start_job("design", "Design", _design_work(text), who)}
 
 
 @router.post("/api/actions/{run_id}/plan")
@@ -571,6 +645,9 @@ def deploy(run_id: str, request: Request) -> dict:
     from agents.orchestrator.deploy import deploy_agent
 
     def work(j: dict) -> None:
+        late = live_cap_reason(run_id)  # another user's deploy may have used the last slot while this one waited
+        if late:
+            raise RuntimeError(late)
         asyncio.run(_stream(deploy_agent, f"Deploy run_id {run_id}", j))
         u = j.get("usage") or {}
         _save_usage(d, "deploy", u)
