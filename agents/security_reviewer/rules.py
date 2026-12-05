@@ -435,7 +435,8 @@ def rule_name_limits(resources):
               ("google_spanner_database", "name", 2, 30), ("google_service_account", "account_id", 6, 30),
               ("google_filestore_instance", "name", 1, 63), ("google_cloudfunctions2_function", "name", 1, 63),
               ("google_compute_vpn_tunnel", "name", 1, 63), ("google_compute_backend_service", "name", 1, 63),
-              ("google_compute_global_forwarding_rule", "name", 1, 63), ("google_certificate_manager_certificate", "name", 1, 63)]
+              ("google_compute_global_forwarding_rule", "name", 1, 63), ("google_certificate_manager_certificate", "name", 1, 63),
+              ("google_vpc_access_connector", "name", 1, 25)]
     out = []
     for rtype, key, lo, hi in limits:
         for r in _of(resources, rtype):
@@ -559,6 +560,17 @@ def rule_filestore(resources):
         if str(attr(r.body, "deletion_protection_enabled", "false")).lower() == "true":
             out.append(Finding("FILESTORE-DESTROY", "FAIL", r.addr, "Deletion protection is on, so teardown fails.",
                                "Set deletion_protection_enabled = false."))
+    return out
+
+
+def rule_direct_vpc_egress(resources):
+    """Cloud Run Direct VPC egress holds its subnet for up to two hours after the service is deleted, so the sandbox cannot be cleaned."""
+    out = []
+    for r in resources:
+        if r.type in ("google_cloud_run_v2_service", "google_cloud_run_v2_job") and "network_interfaces" in json.dumps(r.body, default=str):
+            out.append(Finding("RUN-DIRECT-EGRESS", "FAIL", r.addr,
+                               "Direct VPC egress keeps its subnet busy for up to 2 hours after deletion, so the VPC cannot be removed.",
+                               "Use a google_vpc_access_connector and vpc_access { connector = ... egress = \"PRIVATE_RANGES_ONLY\" }."))
     return out
 
 
@@ -764,7 +776,7 @@ RULES: list[Rule] = [rule_gcp_only, rule_sql_private, rule_sql_peering, rule_ope
                      rule_sa_key, rule_bucket, rule_hardcoded_secret, rule_run_ingress, rule_cmek, rule_labels,
                      rule_hardcoded_project, rule_gke, rule_vm, rule_redis, rule_external_address, rule_dns_private,
                      rule_runs_as_own_sa, rule_firestore, rule_literal_iam_targets, rule_load_balancer, rule_spanner,
-                     rule_function, rule_vpn, rule_filestore, rule_instance_template, rule_forwarding_rule, rule_peering,
+                     rule_function, rule_vpn, rule_filestore, rule_direct_vpc_egress, rule_instance_template, rule_forwarding_rule, rule_peering,
                      rule_ncc, rule_bq_subscription, rule_gke_pool, rule_name_limits, rule_api_order, rule_workflow,
                      rule_type_allowlist]
 

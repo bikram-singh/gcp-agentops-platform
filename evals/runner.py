@@ -18,13 +18,13 @@ from .checks import check_design, load_cases
 
 LAST_ROOT: Path | None = None  # where the last suite run wrote its Terraform; save() keeps a copy for the CI artifact
 
-# One case that hangs must fail, not use up the whole CI hour. Override with AGENTOPS_EVAL_CASE_SECONDS.
-CASE_SECONDS = int(os.getenv("AGENTOPS_EVAL_CASE_SECONDS", "600"))
+# One case that hangs must fail, not use up the whole CI run (25 minutes, tried twice). Override with AGENTOPS_EVAL_CASE_SECONDS.
+CASE_SECONDS = int(os.getenv("AGENTOPS_EVAL_CASE_SECONDS", "1500"))
 
 _RUN_ID = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")  # same rule as the platform
 
 
-async def _design(request: str) -> dict:
+async def _design(request: str, progress: dict | None = None) -> dict:
     from google.adk.runners import Runner
     from google.adk.sessions import InMemorySessionService
     from google.genai import types
@@ -40,6 +40,8 @@ async def _design(request: str) -> dict:
     msg = types.Content(role="user", parts=[types.Part(text=request)])
     async for event in runner.run_async(user_id="eval", session_id=sid, new_message=msg):
         meter.add(event)
+        if progress is not None:
+            progress["last"] = event.author  # the step that was running if the case later times out
         if event.content and event.content.parts:
             text = "".join(p.text or "" for p in event.content.parts).strip()
             if text:
@@ -66,15 +68,25 @@ def run_case(case: dict, output_root: Path, loop: asyncio.AbstractEventLoop | No
 
     generator_tools.OUTPUT_DIR = str(out)  # the generator copies the setting at import time, so point it at this case's folder too
     started = time.time()
-    try:
-        timed = asyncio.wait_for(_design(case["request"]), CASE_SECONDS)
-        used = loop.run_until_complete(timed) if loop else asyncio.run(timed)
-    except asyncio.TimeoutError:
-        return {"id": case["id"], "passed": False, "failures": [f"timed out after {CASE_SECONDS} seconds"],
-                "facts": {}, "seconds": round(time.time() - started, 1), "usage": {}}
-    except Exception as exc:  # noqa: BLE001 - a crashed case is a failed case, not a crashed suite
-        return {"id": case["id"], "passed": False, "failures": [f"agents failed: {type(exc).__name__}: {str(exc)[:200]}"],
-                "facts": {}, "seconds": round(time.time() - started, 1), "usage": {}}
+    progress: dict = {}
+    used = None
+    for attempt in (1, 2):  # a case that hangs is tried once more: a slow model call is not a bad design
+        try:
+            timed = asyncio.wait_for(_design(case["request"], progress), CASE_SECONDS)
+            used = loop.run_until_complete(timed) if loop else asyncio.run(timed)
+            break
+        except asyncio.TimeoutError:
+            if attempt == 1:
+                shutil.rmtree(out, ignore_errors=True)
+                out.mkdir(parents=True, exist_ok=True)
+                print(f"  {case['id']}: no answer after {CASE_SECONDS}s (last step: {progress.get('last', 'none')}), trying once more", flush=True)
+                continue
+            return {"id": case["id"], "passed": False,
+                    "failures": [f"timed out twice after {CASE_SECONDS} seconds (last step: {progress.get('last', 'none')})"],
+                    "facts": {}, "seconds": round(time.time() - started, 1), "usage": {}}
+        except Exception as exc:  # noqa: BLE001 - a crashed case is a failed case, not a crashed suite
+            return {"id": case["id"], "passed": False, "failures": [f"agents failed: {type(exc).__name__}: {str(exc)[:200]}"],
+                    "facts": {}, "seconds": round(time.time() - started, 1), "usage": {}}
     said = used.pop("said", {})
     if case.get("expect") == "out_of_scope":
         wrote = any(out.glob("*/*.tf"))

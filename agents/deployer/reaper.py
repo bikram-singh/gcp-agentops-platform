@@ -125,7 +125,7 @@ def sweep(now: datetime | None = None, destroy=destroy_run, lock: threading.Lock
             else:
                 attempts = int(reap.get("attempts", 0)) + 1
                 gave_up = attempts >= MAX_ATTEMPTS
-                pause = RETRY_MINUTES[min(attempts, len(RETRY_MINUTES)) - 1]
+                pause = int(res.get("retry_minutes") or RETRY_MINUTES[min(attempts, len(RETRY_MINUTES)) - 1])
                 state = {"attempts": attempts, "gave_up": gave_up,
                          "next_try": None if gave_up else (now + timedelta(minutes=pause)).isoformat(),
                          "reason": str(res.get("reason") or res.get("status"))[:200]}

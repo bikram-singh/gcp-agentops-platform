@@ -97,3 +97,43 @@ def test_prompt_recipes_exist_for_every_new_chip():
     for key in ("Streaming ingest", "Monitoring pack", "Three-tier app", "MIG + ILB", "VPC peering", "Network Connectivity Center"):
         assert key in g, key
     assert '\\"monitoring.googleapis.com/uptime_check/check_passed\\"' in g
+
+
+def test_cloud_run_direct_vpc_egress_is_refused_and_a_connector_passes(tmp_path):
+    bad = ('resource "google_cloud_run_v2_service" "s" {\n name = "s"\n template {\n  vpc_access {\n   network_interfaces {\n    network = "n"\n   }\n  }\n }\n}\n')
+    assert "RUN-DIRECT-EGRESS" in _fails(tmp_path, bad)
+    good = ('resource "google_cloud_run_v2_service" "s" {\n name = "s"\n template {\n  vpc_access {\n   connector = "c"\n   egress = "PRIVATE_RANGES_ONLY"\n  }\n }\n}\n')
+    assert "RUN-DIRECT-EGRESS" not in _fails(tmp_path, good)
+
+
+def test_connector_names_are_limited_to_25_characters(tmp_path):
+    long = 'resource "google_vpc_access_connector" "c" {\n name = "a-very-long-connector-name-that-fails"\n}\n'
+    (tmp_path / "main.tf").write_text(long)
+    assert any(f["rule"] == "NAME-LENGTH" or "25" in f.get("message", "") for f in review_directory(tmp_path)["findings"])
+
+
+def test_out_of_scope_is_never_a_run_id():
+    from agents.terraform_generator.tools import write_terraform_files
+    res = write_terraform_files("OUT_OF_SCOPE", {"main.tf": ""})
+    assert res["status"] == "error" and "not a run_id" in res["error"]
+
+
+def test_a_slow_subnet_release_gives_a_clear_message_and_a_longer_retry(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from agents.deployer import teardown
+    d = tmp_path / "r1"
+    d.mkdir()
+    (d / "APPLIED.json").write_text("{}")
+    monkeypatch.setattr(teardown.config, "OUTPUT_DIR", str(tmp_path))
+    monkeypatch.setattr(teardown, "sandbox_project", lambda: "sandbox-x")
+    err = "Error 400: subnetwork is already being used by 'addresses/serverless-ipv4-cloudrun-1', resourceInUseByAnotherResource"
+    monkeypatch.setattr(teardown, "run_tf", lambda *a, **k: SimpleNamespace(returncode=1, stdout="", stderr=err))
+    res = teardown.destroy_run("r1")
+    assert res["status"] == "error" and res["retry_minutes"] == 30 and "free VPC and subnet" in res["reason"]
+
+
+def test_architect_knows_every_new_service_and_never_calls_it_undeployable():
+    from agents.architect.prompts import ARCHITECT_INSTRUCTION as a
+    for word in ("Cloud Tasks", "Firestore", "Network Connectivity Center", "VPC peering", "uptime checks", "managed instance groups", "BigQuery subscriptions"):
+        assert word in a, word
+    assert "networkconnectivity" in a

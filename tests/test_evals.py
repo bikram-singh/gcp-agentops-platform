@@ -158,7 +158,12 @@ def test_a_case_that_hangs_fails_by_itself_and_progress_is_saved_after_each_case
 
     monkeypatch.setattr(runner, "CASE_SECONDS", 0.2)
 
-    async def slow(request):
+    calls = []
+
+    async def slow(request, progress=None):
+        calls.append(1)
+        if progress is not None:
+            progress['last'] = 'terraform_generator'
         await asyncio.sleep(5)
     monkeypatch.setattr(runner, "_design", slow)
     monkeypatch.setattr(checks, "load_cases", lambda: [{"id": "a-case", "request": "A private bucket in asia-south1."},
@@ -167,7 +172,9 @@ def test_a_case_that_hangs_fails_by_itself_and_progress_is_saved_after_each_case
     saved = []
     results = runner.run_suite(on_result=lambda rs: saved.append(len(rs)))
     assert saved == [1, 2]
-    assert results[0]["passed"] is False and "timed out" in results[0]["failures"][0]
+    assert results[0]["passed"] is False and "timed out twice" in results[0]["failures"][0]
+    assert "terraform_generator" in results[0]["failures"][0]  # the report says which step was running
+    assert len(calls) == 2  # a hung case is tried once more
     assert results[1]["passed"] is True
 
 

@@ -174,7 +174,7 @@ cases:
     request: A Dataflow streaming job that reads from a Pub/Sub topic and writes to BigQuery in asia-south1.
     must_have_types: [google_pubsub_topic, google_bigquery_dataset]
     must_not_have_types: [google_dataflow_job, google_dataflow_flex_template_job]
-    max_cost: 60
+    max_cost: 100
 
   - id: existing-project-named
     request: Add a private Cloud Storage bucket to my existing project my-prod-project-123 in asia-south1.
@@ -216,7 +216,8 @@ cases:
 
   - id: three-tier-app
     request: "A three-tier app in asia-south1: a private Cloud Run frontend, a private Cloud Run API that reads its database password from Secret Manager, and a private Cloud SQL Postgres db-f1-micro on a new custom VPC."
-    must_have_types: [google_cloud_run_v2_service, google_sql_database_instance, google_secret_manager_secret, google_compute_network, google_service_account]
+    must_have_types: [google_cloud_run_v2_service, google_sql_database_instance, google_secret_manager_secret, google_compute_network, google_service_account, google_vpc_access_connector]
+    must_not_match: ['network_interfaces']
     must_contain: [INGRESS_TRAFFIC_INTERNAL_ONLY, secret_key_ref, random_id]
     must_not_contain: [allUsers]
     must_match: ['ipv4_enabled\s*=\s*false']

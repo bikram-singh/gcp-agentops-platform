@@ -65,6 +65,12 @@ def destroy_run(run_id: str) -> dict:
             output = (step.stdout + step.stderr)[-3000:]
     if result.returncode != 0:
         audit.record("destroy_failed", run_id, project=project)
+        if "serverless-ipv4" in output or "resourceInUseByAnotherResource" in output:
+            # Cloud Run releases the network address of Direct VPC egress up to two hours after the service is gone.
+            # Everything that costs money is already deleted; only free network objects remain, and the delete is retried.
+            return {"status": "error", "output": output, "retry_minutes": 30,
+                    "reason": "Cloud Run is still releasing its network address (Google takes up to 2 hours). Everything that costs "
+                              "money is already deleted; only the free VPC and subnet are left. Delete again later, it is also retried automatically."}
         return {"status": "error", "output": output,
                 "reason": "Destroy FAILED. Check the sandbox project in the console so nothing keeps costing money."}
     (run_dir / marker).rename(run_dir / "DESTROYED.json")

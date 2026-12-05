@@ -46,6 +46,9 @@ def write_terraform_files(run_id: str, files: dict[str, str], tool_context: Tool
     Returns:
         dict with 'status' ('ok' or 'error'), 'directory' and 'written' (list of names).
     """
+    if str(run_id).strip().upper().startswith("OUT_OF_SCOPE"):
+        return {"status": "error", "error": "OUT_OF_SCOPE is not a run_id. If the design has resources, choose a short descriptive "
+                "run_id such as 'monitoring-uptime' and write the files; if it has none, write nothing and reply OUT_OF_SCOPE: <reason>."}
     try:
         target = _run_dir(run_id)
     except ValueError as exc:

@@ -12,7 +12,7 @@ from agents.security_reviewer.rules import load_resources, review_directory
 
 CASES = Path(__file__).with_name("cases.yaml")
 DEFAULT_MAX_COST = 100.0
-DEFAULT_MAX_TOKENS = 400_000
+DEFAULT_MAX_TOKENS = 600_000  # two review-and-fix rounds on a hard case can pass 400k; a runaway loop is far beyond this
 # Only quoted names count as API names; a URL such as https://${var.region}-run.googleapis.com/... is not one.
 _API = re.compile(r'"([a-z0-9]+\.googleapis\.com)"')
 _LINE_COMMENT = re.compile(r"(?m)^[ \t]*(?:#|//).*$")
