@@ -30,3 +30,14 @@ def test_logo_asset_served():
     assert r.status_code == 200 and r.headers["content-type"] == "image/png"
     assert r.content[:8] == b"\x89PNG\r\n\x1a\n"
     assert "/assets/gcp-cloud.png" in client.get("/").text
+
+
+def test_phone_layout_is_scoped_to_small_screens():
+    html = client.get("/").text
+    assert 'name="viewport"' in html
+    assert "@media(max-width:640px)" in html
+    # Every phone rule lives inside the media block, so the desktop layout cannot change.
+    block = html.split("@media(max-width:640px){", 1)[1].split("</style>", 1)[0]
+    assert ".tabs{display:flex" in block and "table{display:block" in block
+    before = html.split("/* Phone layout.", 1)[0]
+    assert "overflow-x:auto" not in before.split(".tabs{display:inline-flex", 1)[1].split("}", 1)[0]

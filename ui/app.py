@@ -195,6 +195,36 @@ PAGE = r"""<!doctype html>
  .err{color:var(--bad);font-size:.86rem;min-height:1.1rem;margin:.3rem 0 0}
  .confirm .err{margin:.3rem 0}
 
+ /* Phone layout. Applies only below 640px wide, so the desktop page is unchanged. */
+ .dgscroll{display:block}
+ @media(max-width:640px){
+  body{font-size:14px;-webkit-text-size-adjust:100%}
+  .hero{padding:1rem .8rem 1rem}
+  .hero .in{gap:.7rem}
+  .logo{width:46px;height:46px;border-radius:12px}.logo img{width:34px;height:34px}
+  .hero h1{font-size:1.25rem}.hero p{font-size:.82rem}
+  .wrap{padding:.8rem .6rem 3rem}
+  .card{padding:.85rem;border-radius:12px}
+  .tabs{display:flex;max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none}
+  .tabs::-webkit-scrollbar{display:none}
+  .tab{white-space:nowrap;padding:.55rem .9rem;flex:none}
+  button{min-height:40px}
+  .chip{padding:.4rem .75rem;font-size:.78rem}
+  textarea{height:130px;font-size:16px}input{font-size:16px}
+  .bar{gap:.5rem}
+  button.primary{width:100%}
+  table{display:block;overflow-x:auto;-webkit-overflow-scrolling:touch;white-space:nowrap}
+  th,td{padding:.55rem .6rem}
+  .tl li{flex-direction:column;gap:.1rem}.tl .w{min-width:0}
+  .rl .row{flex-direction:column;gap:.15rem}
+  .req,.confirm{max-width:100%}
+  .tiles{grid-template-columns:1fr 1fr}
+  .archcard{padding:.6rem .7rem}
+  .dgscroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+  .dgscroll .dg{min-width:620px}
+  .ph .box:first-child{grid-column:auto}
+  .dgtool{justify-content:stretch}.dgtool button{width:100%}
+ }
 </style></head><body>
 <div class="hero"><div class="in">
  <div class="logo"><img src="/assets/gcp-cloud.png" alt="Google Cloud"></div>
@@ -549,7 +579,7 @@ function diagramBlock(g,run,live){
   const svg=drawDiagram(g,{project:run&&run.project,live,onSelect:n=>{det.textContent='';det.append(detailEl(n));}});
   const tools=el('div','dgtool'),b=el('button','secondary','Save as image');b.onclick=()=>saveDiagramImage(svg,(run&&run.run_id||'architecture')+'-architecture');tools.append(b);
   const h=g.hidden||{},bits=[];if(h.apis_and_helpers)bits.push(h.apis_and_helpers+' API and helper resources');if(h.iam_bindings)bits.push(h.iam_bindings+' IAM role bindings');
-  wrap.append(tools,svg,det,el('p','note','Arrows point from a resource to what it depends on. Hover a box to follow its connections and click it for its settings.'+(live?' A green dot means it is running in GCP.':'')+' A red or amber number is a security finding.'+(bits.length?' Not drawn: '+bits.join(', ')+'.':'')));
+  const sc=el('div','dgscroll');sc.append(svg);wrap.append(tools,sc,det,el('p','note','Arrows point from a resource to what it depends on. Hover a box to follow its connections and click it for its settings.'+(live?' A green dot means it is running in GCP.':'')+' A red or amber number is a security finding.'+(bits.length?' Not drawn: '+bits.join(', ')+'.':'')));
   return wrap;
 }
 function runHeader(r){
