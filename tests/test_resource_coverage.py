@@ -231,7 +231,7 @@ resource "google_compute_security_policy" "p" {
   name = "p-${random_id.suffix.hex}"
 }
 '''
-    assert {"LB-ARMOR", "LB-HTTP", "ARMOR-DEFAULT", "ARMOR-WAF"} <= ids(review(tmp_path, tf), "WARN")
+    assert {"LB-ARMOR", "LB-HTTP", "ARMOR-DEFAULT"} <= ids(review(tmp_path, tf), "WARN")
 
 
 def test_spanner_database_must_not_have_protection(tmp_path):
@@ -601,3 +601,29 @@ def test_apis_and_missing_agent_errors_are_retried():
 
     for text in ("Service account x does not exist", "API has not been used in project 1 before", "service_disabled"):
         assert any(t in text.lower() for t in _TRANSIENT)
+
+
+def test_armor_advanced_rules_fail_and_basic_rules_pass(tmp_path):
+    base = """
+resource "google_compute_security_policy" "p" {
+  name = "p-${random_id.suffix.hex}"
+  rule {
+    action = "allow"
+    priority = 2147483647
+    match {
+      versioned_expr = "SRC_IPS_V1"
+      config { src_ip_ranges = ["*"] }
+    }
+  }
+}
+"""
+    assert "ARMOR-ADVANCED" not in ids(review(tmp_path, base), "FAIL")
+    waf = base.replace("  rule {", """  rule {
+    action = "deny(403)"
+    priority = 1000
+    match { expr { expression = "evaluatePreconfiguredWaf('xss-v33-stable')" } }
+  }
+  rule {""", 1)
+    assert "ARMOR-ADVANCED" in ids(review(tmp_path, waf), "FAIL")
+    custom = waf.replace("evaluatePreconfiguredWaf('xss-v33-stable')", "origin.region_code == 'CN'")
+    assert "ARMOR-ADVANCED" in ids(review(tmp_path, custom), "FAIL")

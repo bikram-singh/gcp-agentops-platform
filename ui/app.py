@@ -340,7 +340,7 @@ function runCell(run,withItems){
   if(withItems&&run.items&&run.items.length)d.append(itemsEl(run));
   return d;
 }
-function costText(run){return run&&run.cost?('USD '+run.cost.low+'-'+run.cost.high+' (cap USD '+run.cost.cap+')'):'';}
+function costText(run){return run&&run.cost?('USD '+run.cost.low+'-'+run.cost.high):'';}
 function showTab(n,noRender){S.tab=n;$('pane1').style.display=(n==='delete'||n==='audit')?'none':'block';$('pane2').style.display=n==='delete'?'block':'none';$('pane3').style.display=n==='audit'?'block':'none';
   $('tabD').className='tab'+(n==='design'?' on':'');$('tabY').className='tab'+(n==='deploy'?' on':'');$('tabX').className='tab'+(n==='delete'?' on':'');$('tabA').className='tab'+(n==='audit'?' on':'');
   if(n==='audit')loadAudit();if(n==='delete')loadOrph();if(!noRender)render();}

@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 import re
 import shutil
@@ -172,6 +173,7 @@ def _start_job(kind: str, label: str, fn, who: str | None = None, run_id: str | 
             fn(_JOBS[job_id])
             _JOBS[job_id]["state"] = "done"
         except Exception as exc:  # noqa: BLE001
+            logging.getLogger("agentops.jobs").exception("job %s (%s) failed", job_id, label)
             _JOBS[job_id]["state"] = "failed"
             _JOBS[job_id]["error"] = f"{type(exc).__name__}: {exc}"[:500]
         finally:
@@ -479,7 +481,7 @@ def _design_work(request_text: str):
         asyncio.run(_stream(build_design_agent(), request_text, j))
         if base.is_dir():
             dirs = [d for d in base.iterdir() if d.is_dir() and _RUN_ID.match(d.name)]
-            new = [d for d in dirs if d.name not in before] or dirs
+            new = [d for d in dirs if d.name not in before]
             if new:
                 best = max(new, key=lambda p: p.stat().st_mtime)
                 j["run_id"] = best.name
@@ -488,6 +490,11 @@ def _design_work(request_text: str):
                 _save_usage(best, "design", u)
                 audit.record("designed", best.name, request=request_text.strip()[:200],
                              tokens=u.get("total_tokens"), usd=u.get("usd"), model=u.get("model"))
+                return
+        steps = j.get("steps") or []
+        last = steps[-1] if steps else {}
+        raise RuntimeError("The design stopped before any Terraform was written. Last step: %s: %s" % (
+            last.get("agent", "none"), " ".join(str(last.get("text", "no output")).split())[:300]))
 
     return work
 

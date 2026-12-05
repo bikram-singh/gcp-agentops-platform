@@ -57,9 +57,12 @@ Rules:
   managed google_certificate_manager_certificate, a google_certificate_manager_certificate_map with its map entry, and a
   google_compute_target_https_proxy with certificate_map = "//certificatemanager.googleapis.com/${map.id}", port 443. Set the Cloud Run
   service ingress to "INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER" and do NOT grant allUsers (so the balancer answers 403 until the owner
-  grants access; say that in README.md). Cloud Armor (google_compute_security_policy): a rule at priority 1000 with action
-  "deny(403)" and match { expr { expression = "evaluatePreconfiguredWaf('xss-v33-stable')" } }, and the default rule at priority
-  2147483647 with action "allow" and match { versioned_expr = "SRC_IPS_V1" config { src_ip_ranges = ["*"] } }. Enable compute and run.
+  grants access; say that in README.md). Cloud Armor (google_compute_security_policy): use BASIC rules only, because new projects have a quota of 0 for advanced rules
+  (preconfigured WAF such as XSS or SQLi, custom expressions, threat intelligence, adaptive protection) and the deploy would fail. Write the
+  default rule at priority 2147483647 with action "allow" and match { versioned_expr = "SRC_IPS_V1" config { src_ip_ranges = ["*"] } }, and
+  when the request asks to block something, add a basic deny(403) rule at priority 1000 for specific source ranges only. Never write
+  evaluatePreconfiguredWaf or an expr block. When the request asks for XSS or WAF protection, still build the policy with basic rules and say
+  plainly in README.md that the WAF rule needs the advanced-rules quota (Quotas page) or Cloud Armor Enterprise and can be added after that. Enable compute and run.
 - Cloud Spanner: google_spanner_instance with force_destroy = true, default_backup_schedule_type = "NONE", edition = "STANDARD", depends_on the Spanner API, config = "regional-<region>", display_name, processing_units = 100, and a
   google_spanner_database with deletion_protection = false and its instance set by attribute. Grant roles to a service account with
   google_spanner_database_iam_member (instance, database and member set by attribute, role roles/spanner.databaseUser). Enable spanner.googleapis.com. The instance display_name must be 4 to 30 characters (for example "Spanner demo"), the database name 2 to 30

@@ -320,3 +320,25 @@ def test_timeline_lists_only_this_runs_events_and_runs_show_who_approved(local):
     assert c.get("/api/runs/bad id/timeline", headers=H).status_code in (400, 404)
     mine = {r["run_id"]: r for r in c.get("/api/runs", headers=H).json()["runs"]}
     assert mine["one"]["approved_by"] == "admin@x.in" and mine["two"]["approved_by"] is None
+
+
+def test_design_that_writes_nothing_fails_loudly_and_never_reuses_an_old_run(tmp_path, monkeypatch):
+    from ui import actions
+
+    old = tmp_path / "vm-priv-f357"
+    old.mkdir()
+    (old / "REQUEST.txt").write_text("original request")
+    monkeypatch.setattr(actions.config, "OUTPUT_DIR", str(tmp_path))
+
+    async def fake_stream(agent, text, job):
+        job["steps"].append({"agent": "architect", "text": "Which region do you want?"})
+
+    monkeypatch.setattr(actions, "_stream", fake_stream)
+    monkeypatch.setattr("agents.orchestrator.design.build_design_agent", lambda: object())
+    job = {"steps": []}
+    import pytest
+
+    with pytest.raises(RuntimeError, match="architect: Which region"):
+        actions._design_work("A Cloud Spanner instance")(job)
+    assert (old / "REQUEST.txt").read_text() == "original request"
+    assert "run_id" not in job

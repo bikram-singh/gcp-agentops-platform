@@ -384,9 +384,15 @@ def rule_load_balancer(resources):
         if not any(str(attr(x, "priority", "")) == "2147483647" for x in rules):
             out.append(Finding("ARMOR-DEFAULT", "WARN", r.addr, "No default rule (priority 2147483647).",
                                'Add a rule at priority 2147483647 with action "allow" and src_ip_ranges ["*"].'))
-        if not any("preconfiguredwaf" in str(x).lower() for x in rules):
-            out.append(Finding("ARMOR-WAF", "WARN", r.addr, "No preconfigured WAF rule in the policy.",
-                               "Add a deny(403) rule using evaluatePreconfiguredWaf('xss-v33-stable') or similar."))
+        text = (str(rules) + " " + str(r.body.get("adaptive_protection_config", ""))).lower()
+        if any(k in text for k in ("evaluatepreconfiguredwaf", "evaluatepreconfiguredexpr", "evaluatethreatintelligence",
+                                   "evaluateaddressgroupexpr", "expression", "adaptive_protection_config")):
+            out.append(Finding("ARMOR-ADVANCED", "FAIL", r.addr,
+                               "The policy uses an advanced Cloud Armor rule (a preconfigured WAF rule such as XSS or SQLi, a custom expression, "
+                               "threat intelligence or adaptive protection). New projects have a quota of 0 for advanced rules, so the "
+                               "deploy stops with 'SECURITY_POLICY_ADVANCED_RULES_PER_SECURITY_POLICY exceeded'.",
+                               "Use only basic rules: match { versioned_expr = \"SRC_IPS_V1\" config { src_ip_ranges = [...] } }, and say in "
+                               "README.md that the WAF rule needs the advanced-rules quota (Quotas page) or Cloud Armor Enterprise."))
     return out
 
 
