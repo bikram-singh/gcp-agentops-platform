@@ -305,5 +305,5 @@ variable "ui_daily_designs" {
 variable "ui_max_monthly_inr" {
   description = "Monthly worst-case cost cap for one design, in rupees. Converted to USD with the live rate. 0 means use ui_max_monthly_usd instead."
   type        = number
-  default     = 25000
+  default     = 70000
 }

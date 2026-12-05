@@ -27,7 +27,7 @@ Rules:
 - Enable needed APIs with google_project_service (disable_on_destroy = false). Use only these exact service names:
   compute, container, run, cloudscheduler, sqladmin, servicenetworking, vpcaccess, storage, pubsub, bigquery,
   artifactregistry, secretmanager, cloudkms, iam, iamcredentials, dns, logging, monitoring, cloudresourcemanager,
-  serviceusage, cloudbuild, aiplatform, eventarc, workflows, cloudfunctions, redis, firestore, certificatemanager, spanner, file, each written as
+  serviceusage, cloudbuild, aiplatform, eventarc, workflows, cloudfunctions, redis, firestore, certificatemanager, spanner, file, sts, healthcare, clouddeploy, networkconnectivity, dataproc, dataflow, dataplex, analyticshub, bigtableadmin, bigtable, datafusion, composer, each written as
   <name>.googleapis.com. Cloud KMS is cloudkms.googleapis.com (never kms.googleapis.com).
 - Cloud KMS key rings and crypto keys can never be deleted in GCP, so a fixed name fails with "already exists" on the
   next deployment. Add a random_id (byte_length = 2) and append its hex to every key ring name, for example
@@ -168,6 +168,150 @@ Rules:
   (auto_create_subnetworks = false) each with a subnet with different non-overlapping ranges, a google_network_connectivity_hub (name, description),
   and one google_network_connectivity_spoke per VPC (name, location = "global", hub = the hub id, linked_vpc_network { uri = the VPC self_link }).
   Every hub and spoke depends_on the Network Connectivity API. Spokes are deleted before the hub automatically because they reference it.
+- Workload Identity Federation (WIF) for GitHub Actions: enable iam, iamcredentials and sts. A google_iam_workload_identity_pool
+  (project = var.project_id, workload_identity_pool_id = "gh-pool-${random_id.suffix.hex}" which is 4 to 32 lowercase letters, digits
+  and hyphens and never starts with "gcp-", display_name at most 32 characters, depends_on the iam API), a
+  google_iam_workload_identity_pool_provider (project, workload_identity_pool_id = the pool's workload_identity_pool_id attribute,
+  workload_identity_pool_provider_id = "github-oidc", display_name at most 32 characters, attribute_mapping = { "google.subject" =
+  "assertion.sub", "attribute.repository" = "assertion.repository", "attribute.repository_owner" = "assertion.repository_owner" },
+  attribute_condition = "assertion.repository == 'OWNER/REPO'" with single quotes inside, oidc { issuer_uri =
+  "https://token.actions.githubusercontent.com" }), a google_service_account for the pipeline, and a google_service_account_iam_member
+  (service_account_id = the account's name attribute, role = "roles/iam.workloadIdentityUser", member =
+  "principalSet://iam.googleapis.com/${google_iam_workload_identity_pool.<name>.name}/attribute.repository/OWNER/REPO"). Use the repository
+  the request names (otherwise "example-org/example-repo") in BOTH the condition and the member. Never a wildcard member, never a provider
+  without attribute_condition, never a service account key. Grant the service account no project role unless the request names one.
+  Deleted pools stay soft-deleted for 30 days, which is why the pool id carries the random suffix.
+- Persistent disk with a snapshot schedule: a google_compute_resource_policy (name with suffix, region = var.region,
+  snapshot_schedule_policy { schedule { daily_schedule { days_in_cycle = 1 start_time = "20:00" } } retention_policy { max_retention_days = 7
+  on_source_disk_delete = "APPLY_RETENTION_POLICY" } snapshot_properties { storage_locations = [var.region] guest_flush = false labels = {
+  app = "agentops" } } }), a google_compute_disk (name with suffix, zone = "${var.region}-a", type = "pd-standard", size = 10, labels) and a
+  google_compute_disk_resource_policy_attachment (name = the policy's name attribute, disk = the disk's name attribute, zone = the disk's zone
+  attribute, project = var.project_id). Only when the request also asks for a VM, add a VM (no external IP, own service account, shielded)
+  in a custom VPC and attach the disk inside the VM with attached_disk { source = the disk id } (no separate attachment resource for that). Enable compute.
+- BigQuery analytics (raw data, curated view, routine): two google_bigquery_dataset (dataset_ids "raw_${random_id.suffix.hex}" and
+  "curated_${random_id.suffix.hex}", location = var.region, delete_contents_on_destroy = true, no access block), a google_bigquery_table in
+  the raw dataset (deletion_protection = var.deletion_protection, schema = jsonencode([{ name = "order_id", type = "STRING", mode =
+  "REQUIRED" }, { name = "customer_id", type = "STRING", mode = "NULLABLE" }, { name = "amount", type = "FLOAT", mode = "NULLABLE" }, { name =
+  "created_at", type = "TIMESTAMP", mode = "NULLABLE" }]), time_partitioning { type = "DAY" field = "created_at" }, clustering =
+  ["customer_id"]), a view google_bigquery_table in the curated dataset (table_id "orders_view", deletion_protection = var.deletion_protection, view {
+  query = "SELECT order_id, customer_id, amount, created_at FROM `${var.project_id}.${google_bigquery_dataset.raw.dataset_id}.${google_bigquery_table.orders.table_id}`"
+  use_legacy_sql = false }), a google_bigquery_dataset_access that authorizes the view on the raw dataset (dataset_id = the raw dataset_id
+  attribute, project = var.project_id, view { project_id = var.project_id dataset_id = the curated dataset_id attribute table_id = the view's table_id
+  attribute }) and a google_bigquery_routine in the curated dataset (routine_id "net_amount", routine_type = "SCALAR_FUNCTION", language = "SQL",
+  definition_body = "amount * 0.82", arguments { name = "amount" data_type = jsonencode({ typeKind = "FLOAT64" }) }, return_type = jsonencode({
+  typeKind = "FLOAT64" })). Optionally a service account with google_bigquery_dataset_iam_member roles/bigquery.dataViewer on the CURATED dataset
+  only. Enable bigquery.
+- Pub/Sub schema with a dead-letter topic: a google_pubsub_schema (name with suffix, type = "AVRO", definition = jsonencode({ type = "record",
+  name = "Order", fields = [{ name = "order_id", type = "string" }, { name = "amount", type = "double" }] }), depends_on the Pub/Sub API), a
+  google_pubsub_topic with schema_settings { schema = google_pubsub_schema.<name>.id encoding = "JSON" }, a second google_pubsub_topic for dead
+  letters, a google_pubsub_subscription on the main topic (ack_deadline_seconds = 20, message_retention_duration = "86400s", retry_policy {
+  minimum_backoff = "10s" maximum_backoff = "300s" }, dead_letter_policy { dead_letter_topic = the dead-letter topic id max_delivery_attempts = 5 }) and a
+  second subscription on the dead-letter topic to hold the failed messages. Let Pub/Sub forward dead letters: declare google-beta (source
+  hashicorp/google-beta, "~> 6.0") with provider "google-beta" { project = var.project_id  region = var.region }, create
+  google_project_service_identity (provider = google-beta, service = "pubsub.googleapis.com", depends_on the Pub/Sub API), then
+  google_pubsub_topic_iam_member (roles/pubsub.publisher on the dead-letter topic, topic = its name attribute) and
+  google_pubsub_subscription_iam_member (roles/pubsub.subscriber on the main subscription, subscription = its name attribute), both with member =
+  "serviceAccount:${google_project_service_identity.pubsub.email}". Do NOT make the main subscription depends_on its own grant (that is a cycle). Enable pubsub.
+- SLO monitoring: a google_service_account and a private google_cloud_run_v2_service (the usual Cloud Run rules) to measure, a
+  google_monitoring_notification_channel (email, same rules as the Monitoring pack), a google_monitoring_custom_service (service_id =
+  "app-${random_id.suffix.hex}", display_name, depends_on the monitoring API), a google_monitoring_slo (service = the custom service's service_id attribute,
+  slo_id = "availability", display_name, goal = 0.99, rolling_period_days = 7, request_based_sli { good_total_ratio { bad_service_filter =
+  "metric.type=\\"run.googleapis.com/request_count\\" resource.type=\\"cloud_run_revision\\" resource.label.service_name=\\"${google_cloud_run_v2_service.<name>.name}\\" metric.label.response_code_class=\\"5xx\\""
+  total_service_filter = "metric.type=\\"run.googleapis.com/request_count\\" resource.type=\\"cloud_run_revision\\" resource.label.service_name=\\"${google_cloud_run_v2_service.<name>.name}\\"" } })
+  and a google_monitoring_alert_policy (combiner = "OR", one conditions block with condition_threshold { filter =
+  "select_slo_burn_rate(\\"${google_monitoring_slo.<name>.name}\\", \\"3600s\\")" comparison = "COMPARISON_GT" threshold_value = 10 duration = "0s" },
+  notification_channels = [the channel id]). Enable monitoring and run, and make the custom service depends_on the monitoring API.
+- Private Service Connect (PSC) endpoint for Google APIs: a custom VPC (auto_create_subnetworks = false) with one subnet
+  (private_ip_google_access = true, range 10.10.0.0/24), a google_compute_global_address (name with suffix, address_type = "INTERNAL", purpose =
+  "PRIVATE_SERVICE_CONNECT", network = the VPC id, address = "10.255.255.254"), a google_compute_global_forwarding_rule (name =
+  "psc${random_id.suffix.hex}" with NO hyphens because the name allows only lowercase letters and digits, at most 20 characters, target = "all-apis",
+  network = the VPC id, ip_address = the global address id, load_balancing_scheme = "" (an empty string, required)), a private
+  google_dns_managed_zone (name with suffix, dns_name = "googleapis.com.", visibility = "private", private_visibility_config { networks {
+  network_url = the VPC id } }), a google_dns_record_set type "A" for "googleapis.com." with rrdatas = [the global address's address attribute], ttl 300, and a
+  google_dns_record_set type "CNAME" for "*.googleapis.com." with rrdatas = ["googleapis.com."]. Enable compute and dns. The endpoint itself costs nothing.
+- Gemini app on Cloud Run: a private google_cloud_run_v2_service (the usual Cloud Run rules, image "us-docker.pkg.dev/cloudrun/container/hello"),
+  its own google_service_account, a google_project_iam_member granting that service account roles/aiplatform.user (member =
+  "serviceAccount:${google_service_account.<name>.email}"), and env values GOOGLE_CLOUD_PROJECT = var.project_id, GOOGLE_CLOUD_LOCATION = "global" and
+  GEMINI_MODEL = "gemini-2.5-flash". No API keys and no secrets are needed because the service account calls Vertex AI. Enable run and aiplatform. Make the service depends_on the grant.
+- Cloud Healthcare FHIR: enable healthcare.googleapis.com. A google_healthcare_dataset (name with suffix, location = var.region, no labels, depends_on
+  the healthcare API), a google_healthcare_fhir_store (name with suffix, dataset = the dataset id, version = "R4", enable_update_create = false,
+  labels app = "agentops"), a reader google_service_account and a google_healthcare_fhir_store_iam_member (fhir_store_id = the store id, role =
+  "roles/healthcare.fhirResourceReader", member = "serviceAccount:${google_service_account.<name>.email}"). Do not add a Pub/Sub notification config (it needs extra grants).
+  Say in README.md that the store is empty and holds no patient data.
+- Network firewall policy: a custom VPC with one subnet, a google_compute_network_firewall_policy (name with suffix, description, project = var.project_id,
+  depends_on the compute API), then google_compute_network_firewall_policy_rule resources (firewall_policy = the policy's name attribute, priority,
+  direction = "INGRESS", action = "allow", enable_logging = true, project = var.project_id, match { src_ip_ranges = [...] layer4_configs {
+  ip_protocol = "tcp" ports = ["22"] } }): one that allows IAP SSH from 35.235.240.0/20 and one that allows icmp from the subnet range. Google
+  serialises changes to one policy, so the second rule must depends_on the first, and the google_compute_network_firewall_policy_association
+  (name with suffix, attachment_target = the VPC id, firewall_policy = the policy's name attribute, project = var.project_id) must depends_on the last rule. Never 0.0.0.0/0 in an ingress allow rule.
+- DNS peering hub: two custom VPCs (hub and spoke, auto_create_subnetworks = false, one subnet each with different ranges), a private
+  google_dns_managed_zone in the hub (name with suffix, dns_name = "corp.example.com.", visibility = "private", private_visibility_config { networks {
+  network_url = the hub VPC id } }, force_destroy = true), an A google_dns_record_set in it (managed_zone = the zone's name attribute), and a
+  peering google_dns_managed_zone for the spoke (name with suffix, the same dns_name, visibility = "private", private_visibility_config { networks {
+  network_url = the spoke VPC id } }, peering_config { target_network { network_url = the hub VPC id } }, depends_on the hub zone). Enable dns and compute.
+- Cloud Deploy pipeline: enable clouddeploy and run. A google_service_account for deployments with google_project_iam_member grants of
+  roles/clouddeploy.jobRunner and roles/run.developer (member = the account email, never primitive roles), two google_clouddeploy_target resources
+  (project = var.project_id, location = var.region, name = "dev-${random_id.suffix.hex}" and "prod-${random_id.suffix.hex}", run { location = "projects/${var.project_id}/locations/${var.region}" },
+  execution_configs { usages = ["RENDER", "DEPLOY"] service_account = the account email }, the prod one with require_approval = true, depends_on the clouddeploy API) and a
+  google_clouddeploy_delivery_pipeline (project = var.project_id, location = var.region, name with suffix, serial_pipeline { stages { target_id = the dev target's name attribute } stages {
+  target_id = the prod target's name attribute } }). Say in README.md that a release is created later with gcloud deploy releases create.
+- Spot VM with a start and stop schedule: a custom VPC with a subnet, a google_service_account for the VM, a google_compute_resource_policy (name with suffix,
+  region = var.region, instance_schedule_policy { vm_start_schedule { schedule = "0 8 * * *" } vm_stop_schedule { schedule = "0 20 * * *" } time_zone =
+  "Asia/Kolkata" }), data "google_project" "this" { project_id = var.project_id }, a google_project_iam_member granting roles/compute.instanceAdmin.v1 to
+  member = "serviceAccount:service-${data.google_project.this.number}@compute-system.iam.gserviceaccount.com" (the Compute Engine service agent runs the
+  schedule and needs this), and a google_compute_instance (machine_type "e2-medium", zone = "${var.region}-a", scheduling { provisioning_model = "SPOT"
+  preemptible = true automatic_restart = false instance_termination_action = "STOP" }, resource_policies = [the policy self_link], no access_config, own service account,
+  shielded_instance_config, deletion_protection = var.deletion_protection, depends_on the grant). Enable compute.
+- Central audit logging: a google_logging_project_bucket_config (project = var.project_id, location = var.region, bucket_id = "audit-${random_id.suffix.hex}",
+  retention_days = 30), a google_logging_project_sink (name with suffix, destination = "logging.googleapis.com/${google_logging_project_bucket_config.<name>.id}",
+  filter = "logName:\\"cloudaudit.googleapis.com\\"") and a google_project_iam_audit_config (project = var.project_id, service = "storage.googleapis.com", with three
+  audit_log_config blocks for log_type ADMIN_READ, DATA_READ and DATA_WRITE). Enable logging and cloudresourcemanager. A deleted log bucket name stays reserved for 7 days, which is why the id has the random suffix.
+- Pub/Sub to Cloud Storage: a google_storage_bucket (location = var.region, uniform_bucket_level_access = true, public_access_prevention = "enforced",
+  force_destroy = true, name with suffix), a google_pubsub_topic, and a google_pubsub_subscription with cloud_storage_config { bucket = the bucket name attribute
+  filename_prefix = "events/" max_duration = "60s" text_config {} }. The Pub/Sub service agent must be allowed to write first:
+  declare google-beta (source hashicorp/google-beta, "~> 6.0") with provider "google-beta" { project = var.project_id  region = var.region }, create
+  google_project_service_identity (provider = google-beta, service = "pubsub.googleapis.com") depends_on the Pub/Sub API, grant roles/storage.objectCreator AND
+  roles/storage.legacyBucketReader on the bucket with two google_storage_bucket_iam_member resources (member = "serviceAccount:${google_project_service_identity.pubsub.email}"),
+  and make the subscription depends_on both grants. Enable pubsub and storage.
+- Dataproc (single node): enable dataproc and compute. A custom VPC, one subnet with private_ip_google_access = true, a google_compute_firewall allowing tcp, udp and icmp
+  INGRESS from the subnet range to the subnet range only, a google_service_account with a google_project_iam_member roles/dataproc.worker, a google_storage_bucket for staging and
+  a second one for temp (force_destroy = true, uniform_bucket_level_access = true, public_access_prevention = "enforced", names with suffix) and a google_dataproc_cluster
+  (name with suffix, region = var.region, depends_on the dataproc API and the role grant) with cluster_config { staging_bucket = the staging bucket name, temp_bucket = the temp
+  bucket name, gce_cluster_config { zone = "${var.region}-a" subnetwork = the subnet id internal_ip_only = true service_account = the account email
+  service_account_scopes = ["cloud-platform"] } master_config { num_instances = 1 machine_type = "e2-standard-2" disk_config { boot_disk_size_gb = 50 } }
+  software_config { image_version = "2.2-debian12" override_properties = { "dataproc:dataproc.allow.zero.workers" = "true" } } } and no worker_config block. Grant
+  roles/storage.objectAdmin on both buckets to the account with google_storage_bucket_iam_member. Say in README.md that the cluster takes 3 to 6 minutes to create.
+- Dataflow batch job: enable dataflow and compute. A custom VPC with a subnet (private_ip_google_access = true) and an INGRESS google_compute_firewall allowing tcp from the
+  subnet range to the subnet range, a google_service_account with google_project_iam_member roles/dataflow.worker, a google_storage_bucket (force_destroy = true, names with suffix,
+  uniform_bucket_level_access, public_access_prevention = "enforced") with a google_storage_bucket_iam_member roles/storage.objectAdmin for the account, and a google_dataflow_job
+  (name with suffix, project = var.project_id, region = var.region, template_gcs_path = "gs://dataflow-templates/latest/Word_Count", temp_gcs_location = "gs://${bucket name}/tmp",
+  parameters = { inputFile = "gs://dataflow-samples/shakespeare/kinglear.txt", output = "gs://${bucket name}/out/counts" }, service_account_email = the account email,
+  subnetwork = the subnet self_link, ip_configuration = "WORKER_IP_PRIVATE", machine_type = "e2-standard-2", max_workers = 2, on_delete = "cancel", labels = { app = "agentops" },
+  depends_on the dataflow API, the role grants and the bucket grant). Say in README.md that the batch job finishes by itself in about 5 to 10 minutes.
+- Dataplex lake: enable dataplex and storage. A google_storage_bucket (force_destroy = true, name with suffix, uniform_bucket_level_access, public_access_prevention = "enforced"),
+  a google_dataplex_lake (name with suffix, location = var.region, project = var.project_id, labels, depends_on the dataplex API), a google_dataplex_zone (name with suffix,
+  location = var.region, lake = the lake name attribute, type = "RAW", discovery_spec { enabled = false }, resource_spec { location_type = "SINGLE_REGION" }) and a
+  google_dataplex_asset (name with suffix, location = var.region, lake = the lake name, dataplex_zone = the zone name, discovery_spec { enabled = false },
+  resource_spec { name = "projects/_/buckets/${bucket name attribute}" type = "STORAGE_BUCKET" }, depends_on the bucket).
+- Analytics Hub: enable analyticshub and bigquery. A google_bigquery_dataset (location = var.region, dataset_id with underscores and the random suffix,
+  delete_contents_on_destroy = true) with a google_bigquery_table (deletion_protection = false, small schema), a google_bigquery_analytics_hub_data_exchange (location = var.region,
+  data_exchange_id = "sales_exchange_${random_id.suffix.hex}" (letters, digits and underscores only, never hyphens), display_name, description, depends_on the API) and a
+  google_bigquery_analytics_hub_listing (location = var.region, data_exchange_id = the exchange's data_exchange_id attribute, listing_id = "sales_listing_${random_id.suffix.hex}",
+  display_name, bigquery_dataset { dataset = the dataset id attribute }). The exchange stays private (no discovery_type public).
+- Bigtable: enable bigtableadmin and bigtable. A google_bigtable_instance (name = "bt-${random_id.suffix.hex}", deletion_protection = var.deletion_protection (default false),
+  labels, cluster { cluster_id = "bt-${random_id.suffix.hex}-c1" zone = "${var.region}-b" num_nodes = 1 storage_type = "SSD" }, depends_on the bigtableadmin API) and a google_bigtable_table
+  (name = "events", instance_name = the instance name attribute, column_family { family = "cf1" }). Say in README.md that one SSD node costs about USD 0.65 an hour.
+- Cloud Data Fusion: enable datafusion. One google_data_fusion_instance (name = "fusion-${random_id.suffix.hex}", region = var.region, type = "DEVELOPER", enable_stackdriver_logging = false,
+  enable_stackdriver_monitoring = false, private_instance = false, labels, depends_on the datafusion API). Say in README.md that creation takes 15 to 30 minutes and the
+  Developer edition costs about USD 0.35 an hour.
+- Cloud Composer: enable composer, iam and storage. A google_service_account for the environment, a google_project_iam_member roles/composer.worker for it, data "google_project" "this"
+  { project_id = var.project_id }, a google_service_account_iam_member on that account with role = "roles/composer.ServiceAgentV2Ext" and member =
+  "serviceAccount:service-${data.google_project.this.number}@cloudcomposer-accounts.iam.gserviceaccount.com" (depends_on the Composer API), a google_storage_bucket for DAGs
+  (name with suffix, location = var.region, force_destroy = true, uniform_bucket_level_access = true, public_access_prevention = "enforced", storage_class STANDARD, no retention policy)
+  with google_storage_bucket_iam_member grants of roles/storage.objectAdmin to the account, and a google_composer_environment (name = "composer-${random_id.suffix.hex}",
+  region = var.region, config { software_config { image_version = "composer-3-airflow-2.10.5" } node_config { service_account = the account email } environment_size = "ENVIRONMENT_SIZE_SMALL"
+  storage_config { bucket = the bucket name attribute } }, depends_on the role grants, the agent grant, the bucket grants and the Composer API). Use the plain google provider. Say in README.md that
+  creation takes 20 to 35 minutes and costs about USD 4 to 6 an hour.
 - If write_terraform_files says the run_id was already deployed or is already used by another design, call it again with the
   new run_id it suggests and use that run_id everywhere after.
 - GCP resources only. Providers: only hashicorp/google (and hashicorp/random, hashicorp/archive for a Cloud Function, or hashicorp/google-beta only for google_project_service_identity, if needed).

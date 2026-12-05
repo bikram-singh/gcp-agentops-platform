@@ -61,12 +61,29 @@ ALLOWED_TYPES = {
     "google_compute_region_health_check", "google_compute_region_backend_service", "google_compute_forwarding_rule",
     "google_compute_network_peering",
     "google_network_connectivity_hub", "google_network_connectivity_spoke",
+    # Workload Identity Federation, disk snapshots and instance schedules, BigQuery views and routines, Pub/Sub schemas,
+    # SLOs, Healthcare FHIR, network firewall policies, Cloud Deploy, central audit logging
+    "google_iam_workload_identity_pool", "google_iam_workload_identity_pool_provider",
+    "google_compute_disk", "google_compute_resource_policy", "google_compute_disk_resource_policy_attachment",
+    "google_bigquery_dataset_access", "google_bigquery_routine", "google_pubsub_schema",
+    "google_monitoring_custom_service", "google_monitoring_slo",
+    "google_healthcare_dataset", "google_healthcare_fhir_store", "google_healthcare_fhir_store_iam_member",
+    "google_compute_network_firewall_policy", "google_compute_network_firewall_policy_rule",
+    "google_compute_network_firewall_policy_association",
+    "google_clouddeploy_target", "google_clouddeploy_delivery_pipeline",
+    "google_logging_project_bucket_config", "google_project_iam_audit_config",
+    # Data engineering: Dataproc, Dataflow, Dataplex, Analytics Hub, Bigtable, Data Fusion, Composer
+    "google_dataproc_cluster", "google_dataflow_job",
+    "google_dataplex_lake", "google_dataplex_zone", "google_dataplex_asset",
+    "google_bigquery_analytics_hub_data_exchange", "google_bigquery_analytics_hub_listing",
+    "google_bigtable_instance", "google_bigtable_table",
+    "google_data_fusion_instance", "google_composer_environment",
 }
 # Types whose provider default (or a careless setting) blocks `terraform destroy`; the sandbox must stay destroyable.
 DELETION_PROTECTED_TYPES = {
     "google_container_cluster", "google_bigquery_table", "google_cloud_run_v2_service",
     "google_cloud_run_v2_job", "google_compute_instance", "google_redis_instance", "google_spanner_database",
-    "google_filestore_instance", "google_workflows_workflow",
+    "google_filestore_instance", "google_workflows_workflow", "google_bigtable_instance",
 }
 PRIMITIVE_ROLES = {"roles/owner", "roles/editor"}
 # Google APIs that google_project_service may enable. A wrong name (for example kms.googleapis.com instead of
@@ -83,6 +100,9 @@ ALLOWED_APIS = {
     "cloudfunctions.googleapis.com", "redis.googleapis.com", "firestore.googleapis.com",
     "cloudtasks.googleapis.com", "certificatemanager.googleapis.com", "spanner.googleapis.com", "file.googleapis.com",
     "networkservices.googleapis.com", "networksecurity.googleapis.com", "networkconnectivity.googleapis.com",
+    "sts.googleapis.com", "healthcare.googleapis.com", "clouddeploy.googleapis.com",
+    "dataproc.googleapis.com", "dataflow.googleapis.com", "dataplex.googleapis.com", "analyticshub.googleapis.com",
+    "bigtableadmin.googleapis.com", "bigtable.googleapis.com", "datafusion.googleapis.com", "composer.googleapis.com",
 }
 # Read-only lookups (Terraform `data` blocks). They create nothing, so they are allowed and not counted as resources.
 # Typical use: the email of the Cloud Storage or Pub/Sub service agent, to grant it a role on a topic or key.

@@ -72,11 +72,39 @@ def live_runs() -> list[str]:
                   if d.is_dir() and any((d / m).exists() for m in LIVE_MARKERS))
 
 
+def total_max_usd() -> float:
+    """Ceiling on the combined worst-case monthly cost of every run live at the same time (AGENTOPS_TOTAL_MAX_INR, default 1 lakh)."""
+    try:
+        inr = float(os.getenv("AGENTOPS_TOTAL_MAX_INR", "100000") or 0)
+    except ValueError:
+        inr = 100000.0
+    if inr > 0:
+        from agents.common.fx import usd_inr
+
+        rate = usd_inr().get("rate")
+        if rate:
+            return round(inr / rate, 4)
+        return round(inr / 90.0, 4)
+    return float("inf")
+
+
+def _plan_high(run_id: str) -> float:
+    try:
+        data = json.loads((Path(config.OUTPUT_DIR) / run_id / "plan_summary.json").read_text(encoding="utf-8"))
+        return float(data.get("cost", {}).get("high", 0) or 0)
+    except (OSError, ValueError):
+        return 0.0
+
+
 def live_cap_reason(run_id: str) -> str | None:
     live = [r for r in live_runs() if r != run_id]
     if len(live) >= max_live_runs():
         return (f"{len(live)} runs are already deployed in the sandbox (limit {max_live_runs()}): {', '.join(live)}. "
                 "Delete one in the Delete resources tab first.")
+    total = _plan_high(run_id) + sum(_plan_high(r) for r in live)
+    if live and total > total_max_usd():
+        return (f"The worst-case monthly cost of this run together with the {len(live)} already deployed ({', '.join(live)}) is about USD {total:,.0f}, "
+                f"above the combined cap of USD {total_max_usd():,.0f}. Delete one in the Delete resources tab first.")
     return None
 
 
@@ -99,7 +127,7 @@ def _run_tf_once(args: list[str], cwd: Path, timeout: int = 900) -> subprocess.C
     return hosting.run_terraform(args, cwd, env, timeout)
 
 
-STALE_LOCK_MINUTES = 45  # longer than the longest apply or destroy (30 minutes), so a lock this old is a leftover
+STALE_LOCK_MINUTES = 75  # longer than the longest apply or destroy (60 minutes), so a lock this old is a leftover
 _LOCK_ID = re.compile(r"^\s*ID:\s+(\d+)\s*$", re.M)
 _LOCK_AT = re.compile(r"^\s*Created:\s+(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})", re.M)
 
@@ -340,7 +368,7 @@ def apply_plan(run_id: str) -> dict:
     (run_dir / "APPLYING.json").write_text(
         json.dumps({"run_id": run_id, "at": datetime.now(timezone.utc).isoformat()}, indent=2), encoding="utf-8")
     try:
-        result = run_tf(["apply", "-input=false", "-no-color", "tfplan"], run_dir, timeout=1800)
+        result = run_tf(["apply", "-input=false", "-no-color", "tfplan"], run_dir, timeout=3600)
     except FileNotFoundError:
         (run_dir / "APPLYING.json").unlink(missing_ok=True)
         return {"status": "error", "reason": "terraform binary not found on PATH"}
@@ -359,7 +387,7 @@ def apply_plan(run_id: str) -> dict:
             return {"status": "error", "step": "replan",
                     "reason": "The saved plan was stale and the new plan is not within what you approved: " + problem
                               + " Create the plan again and approve it again."}
-        result = run_tf(["apply", "-input=false", "-no-color", "tfplan"], run_dir, timeout=1800)
+        result = run_tf(["apply", "-input=false", "-no-color", "tfplan"], run_dir, timeout=3600)
     retries = 0
     retry_blocked = None
     while result.returncode != 0 and retries < TRANSIENT_RETRIES and _is_transient(result.stdout + result.stderr):
@@ -372,7 +400,7 @@ def apply_plan(run_id: str) -> dict:
             break
         replanned = again
         audit.record("apply_retry", run_id, project=summary["project"], attempt=retries)
-        result = run_tf(["apply", "-input=false", "-no-color", "tfplan"], run_dir, timeout=1800)
+        result = run_tf(["apply", "-input=false", "-no-color", "tfplan"], run_dir, timeout=3600)
     adopted: list[str] = []
     adopt_problem = None
     if result.returncode != 0:
@@ -381,7 +409,7 @@ def apply_plan(run_id: str) -> dict:
             again, problem = _replan_within_approval(run_dir, summary, set(adopted))
             if not problem:
                 replanned = again
-                result = run_tf(["apply", "-input=false", "-no-color", "tfplan"], run_dir, timeout=1800)
+                result = run_tf(["apply", "-input=false", "-no-color", "tfplan"], run_dir, timeout=3600)
             else:
                 adopt_problem = problem
                 audit.record("adopt_blocked", run_id, project=summary["project"], reason=problem[:300])

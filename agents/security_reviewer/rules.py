@@ -219,7 +219,8 @@ def rule_sql_peering(resources):
 def rule_open_cidr(resources):
     out = []
     for r in resources:
-        if r.type == "google_compute_firewall" and str(attr(r.body, "direction", "INGRESS")).upper() == "EGRESS":
+        if r.type in ("google_compute_firewall", "google_compute_network_firewall_policy_rule") \
+                and str(attr(r.body, "direction", "INGRESS")).upper() == "EGRESS":
             continue
         if any(_clean(v) == "0.0.0.0/0" for _, v in walk(r.body) if isinstance(v, (str, list)) for v in (v if isinstance(v, list) else [v])):
             out.append(Finding("OPEN-CIDR", "FAIL", r.addr, "Resource allows 0.0.0.0/0.",
@@ -436,7 +437,16 @@ def rule_name_limits(resources):
               ("google_filestore_instance", "name", 1, 63), ("google_cloudfunctions2_function", "name", 1, 63),
               ("google_compute_vpn_tunnel", "name", 1, 63), ("google_compute_backend_service", "name", 1, 63),
               ("google_compute_global_forwarding_rule", "name", 1, 63), ("google_certificate_manager_certificate", "name", 1, 63),
-              ("google_vpc_access_connector", "name", 1, 25)]
+              ("google_vpc_access_connector", "name", 1, 25),
+              ("google_iam_workload_identity_pool", "workload_identity_pool_id", 4, 32),
+              ("google_iam_workload_identity_pool_provider", "workload_identity_pool_provider_id", 4, 32),
+              ("google_iam_workload_identity_pool", "display_name", 1, 32),
+              ("google_iam_workload_identity_pool_provider", "display_name", 1, 32),
+              ("google_clouddeploy_target", "name", 1, 63), ("google_clouddeploy_delivery_pipeline", "name", 1, 63),
+              ("google_logging_project_bucket_config", "bucket_id", 1, 100),
+              ("google_dataproc_cluster", "name", 2, 51), ("google_dataflow_job", "name", 1, 63),
+              ("google_dataplex_lake", "name", 1, 63), ("google_bigtable_instance", "name", 6, 33),
+              ("google_data_fusion_instance", "name", 1, 30), ("google_composer_environment", "name", 1, 40)]
     out = []
     for rtype, key, lo, hi in limits:
         for r in _of(resources, rtype):
@@ -502,7 +512,13 @@ _NEEDS_API_ORDER = ("google_spanner_instance", "google_cloudfunctions2_function"
                     "google_network_connectivity_hub", "google_network_connectivity_spoke",
                     "google_monitoring_uptime_check_config", "google_monitoring_dashboard",
                     "google_certificate_manager_dns_authorization", "google_certificate_manager_certificate",
-                    "google_compute_security_policy", "google_compute_region_network_endpoint_group")
+                    "google_compute_security_policy", "google_compute_region_network_endpoint_group",
+                    "google_iam_workload_identity_pool", "google_pubsub_schema", "google_monitoring_custom_service",
+                    "google_healthcare_dataset", "google_clouddeploy_target", "google_clouddeploy_delivery_pipeline",
+                    "google_compute_network_firewall_policy",
+                    "google_dataproc_cluster", "google_dataflow_job", "google_dataplex_lake",
+                    "google_bigquery_analytics_hub_data_exchange", "google_bigtable_instance",
+                    "google_data_fusion_instance", "google_composer_environment")
 
 
 def rule_api_order(resources):
@@ -642,6 +658,165 @@ def rule_bq_subscription(resources):
     return out
 
 
+def rule_gcs_subscription(resources):
+    """A Cloud Storage subscription is rejected at creation unless the Pub/Sub service agent can already write to the bucket."""
+    out = []
+    for r in _of(resources, "google_pubsub_subscription"):
+        if blocks(r.body, "cloud_storage_config"):
+            if "google_storage_bucket_iam_member" not in json.dumps(r.body.get("depends_on", ""), default=str):
+                out.append(Finding("GCS-SUB-ORDER", "FAIL", r.addr,
+                                   "The subscription does not wait for the Pub/Sub service agent to get write access to the bucket.",
+                                   "Grant roles/storage.objectCreator and roles/storage.legacyBucketReader with google_storage_bucket_iam_member "
+                                   "(member = the google_project_service_identity pubsub email) and add them to depends_on."))
+            if not _REF.search(str(attr(_first(r.body, "cloud_storage_config"), "bucket", ""))):
+                out.append(Finding("GCS-SUB-BUCKET", "FAIL", r.addr, "The subscription names its bucket by a typed string.",
+                                   "Set cloud_storage_config { bucket = google_storage_bucket.<name>.name }."))
+    return out
+
+
+def rule_wif(resources):
+    """Workload Identity Federation: a provider without a condition lets ANY GitHub repository mint tokens for the pool."""
+    out = []
+    for r in _of(resources, "google_iam_workload_identity_pool_provider"):
+        if not attr(r.body, "attribute_condition"):
+            out.append(Finding("WIF-CONDITION", "FAIL", r.addr,
+                               "The provider has no attribute_condition, so any repository on GitHub could use this pool.",
+                               "Set attribute_condition = \"assertion.repository == 'owner/repo'\" (single quotes inside)."))
+    for r in _of(resources, "google_service_account_iam_member"):
+        member = str(attr(r.body, "member", ""))
+        if "principalSet://" in member and "/attribute." not in member:
+            out.append(Finding("WIF-BINDING", "FAIL", r.addr,
+                               "The principalSet is not limited to one attribute value, so every identity in the pool is allowed.",
+                               "Use member = \"principalSet://iam.googleapis.com/${pool.name}/attribute.repository/owner/repo\"."))
+        if "principalSet://" in member and member.rstrip("}\"").endswith("/*"):
+            out.append(Finding("WIF-BINDING", "FAIL", r.addr, "The principalSet ends in a wildcard.",
+                               "Name the exact repository in the member."))
+    return out
+
+
+_PSC_TARGETS = ("all-apis", "vpc-sc")
+
+
+def rule_psc(resources):
+    """A Private Service Connect endpoint for Google APIs is a global forwarding rule with strict naming and no load balancing scheme."""
+    out = []
+    for r in _of(resources, "google_compute_global_forwarding_rule"):
+        if str(attr(r.body, "target", "")).strip('"') not in _PSC_TARGETS:
+            continue
+        if "load_balancing_scheme" not in r.body or str(attr(r.body, "load_balancing_scheme", "x")) != "":
+            out.append(Finding("PSC-SCHEME", "FAIL", r.addr,
+                               "A Private Service Connect endpoint must set load_balancing_scheme = \"\" (empty).",
+                               'Set load_balancing_scheme = "" together with target = "all-apis", network and ip_address.'))
+        name = re.sub(r"\$\{\s*random_id\.[a-z0-9_]+\.hex\s*\}", "abcd", str(attr(r.body, "name", "")))
+        if not re.fullmatch(r"[a-z][a-z0-9]{0,19}", name):
+            out.append(Finding("PSC-NAME", "FAIL", r.addr,
+                               "A Private Service Connect endpoint name may only use lowercase letters and digits (no hyphens), 20 characters at most.",
+                               'Use name = "psc${random_id.suffix.hex}".'))
+        if not attr(r.body, "network") or not attr(r.body, "ip_address"):
+            out.append(Finding("PSC-ADDRESS", "FAIL", r.addr, "The endpoint needs a network and a reserved internal address.",
+                               "Set network = <vpc>.id and ip_address = <global address with purpose PRIVATE_SERVICE_CONNECT>.id."))
+    for r in _of(resources, "google_compute_global_address"):
+        if str(attr(r.body, "purpose", "")).upper() == "PRIVATE_SERVICE_CONNECT" and str(attr(r.body, "address_type", "")).upper() != "INTERNAL":
+            out.append(Finding("PSC-ADDRESS", "FAIL", r.addr, "A Private Service Connect address must be INTERNAL.", 'Set address_type = "INTERNAL".'))
+    return out
+
+
+def rule_firewall_policy_order(resources):
+    """Google serialises changes to one firewall policy; rules created at the same time fail with 'operation in progress'."""
+    out = []
+    rules = _of(resources, "google_compute_network_firewall_policy_rule")
+    ordered = sum(1 for p in rules if "google_compute_network_firewall_policy_rule" in json.dumps(p.body.get("depends_on", ""), default=str))
+    if len(rules) >= 2 and ordered < len(rules) - 1:
+        out.append(Finding("FWPOLICY-ORDER", "FAIL", rules[-1].addr,
+                           "The policy rules are created at the same time, and Google fails one with 'operation in progress'.",
+                           "Make each later rule depends_on the earlier one, and the association depends_on the last rule."))
+    for a in _of(resources, "google_compute_network_firewall_policy_association"):
+        if rules and "google_compute_network_firewall_policy_rule" not in json.dumps(a.body.get("depends_on", ""), default=str):
+            out.append(Finding("FWPOLICY-ORDER", "FAIL", a.addr, "The association is created while rules are still being added.",
+                               "Add depends_on = [google_compute_network_firewall_policy_rule.<last rule>]."))
+    for r in rules:
+        if str(attr(r.body, "action", "")).lower() == "allow" and str(attr(r.body, "direction", "INGRESS")).upper() == "INGRESS" \
+                and not blocks(r.body, "match"):
+            out.append(Finding("FWPOLICY-MATCH", "FAIL", r.addr, "The rule has no match block.", "Add match { src_ip_ranges = [...] layer4_configs {...} }."))
+    return out
+
+
+def rule_instance_schedule(resources):
+    """An instance schedule only works when the Compute Engine service agent may start and stop VMs, and it is checked when the VM is created."""
+    out = []
+    policies = {r.name for r in _of(resources, "google_compute_resource_policy") if blocks(r.body, "instance_schedule_policy")}
+    if not policies:
+        return out
+    granted = any("compute-system.iam.gserviceaccount.com" in json.dumps(r.body, default=str)
+                  and "instanceAdmin" in json.dumps(r.body, default=str)
+                  for r in _of(resources, "google_project_iam_member"))
+    for r in _of(resources, "google_compute_instance"):
+        refs = json.dumps(r.body.get("resource_policies", ""), default=str)
+        if any(f"google_compute_resource_policy.{p}" in refs for p in policies):
+            if not granted:
+                out.append(Finding("SCHEDULE-AGENT-GRANT", "FAIL", r.addr,
+                                   "The Compute Engine service agent is not allowed to start and stop VMs, so attaching the schedule fails.",
+                                   'Grant roles/compute.instanceAdmin.v1 to member = "serviceAccount:service-${data.google_project.this.number}'
+                                   '@compute-system.iam.gserviceaccount.com" with google_project_iam_member, and make the VM depends_on it.'))
+            elif "google_project_iam_member" not in json.dumps(r.body.get("depends_on", ""), default=str):
+                out.append(Finding("SCHEDULE-AGENT-GRANT", "FAIL", r.addr, "The VM does not wait for the service agent grant.",
+                                   "Add depends_on = [google_project_iam_member.<grant>]."))
+    return out
+
+
+def rule_snapshot_policy(resources):
+    out = []
+    for r in _of(resources, "google_compute_resource_policy"):
+        for sp in blocks(r.body, "snapshot_schedule_policy"):
+            props = blocks(sp, "snapshot_properties")
+            if not any(attr(p, "storage_locations") for p in props):
+                out.append(Finding("SNAPSHOT-LOCATION", "WARN", r.addr,
+                                   "Snapshots go to a multi-region location (for example asia) unless storage_locations is set.",
+                                   "Add snapshot_properties { storage_locations = [var.region] }."))
+            for rp in blocks(sp, "retention_policy"):
+                if str(attr(rp, "on_source_disk_delete", "KEEP_AUTO_SNAPSHOTS")) == "KEEP_AUTO_SNAPSHOTS":
+                    out.append(Finding("SNAPSHOT-KEEP", "FAIL", r.addr,
+                                       "Snapshots are kept after the disk is deleted, so teardown leaves them behind.",
+                                       'Set on_source_disk_delete = "APPLY_RETENTION_POLICY".'))
+    return out
+
+
+def rule_pubsub_schema(resources):
+    out = []
+    schemas = _of(resources, "google_pubsub_schema")
+    for r in _of(resources, "google_pubsub_topic"):
+        for ss in blocks(r.body, "schema_settings"):
+            if not _REF.search(str(ss.get("schema", ""))):
+                out.append(Finding("PUBSUB-SCHEMA-REF", "FAIL", r.addr,
+                                   "schema_settings.schema is a typed name, so the topic can be created before the schema exists.",
+                                   "Set schema = google_pubsub_schema.<name>.id."))
+    for r in schemas:
+        if not attr(r.body, "definition"):
+            out.append(Finding("PUBSUB-SCHEMA-DEF", "FAIL", r.addr, "The schema has no definition.", "Set definition = jsonencode({...}) for an AVRO schema."))
+    return out
+
+
+def rule_audit_logging(resources):
+    out = []
+    for r in _of(resources, "google_logging_project_sink"):
+        dest = str(attr(r.body, "destination", ""))
+        if "buckets/" in dest and "logging.googleapis.com" in dest.split("/")[0] and not _REF.search(dest):
+            out.append(Finding("SINK-BUCKET-REF", "FAIL", r.addr,
+                               "The sink names its log bucket by a typed path, so it can be created before the bucket.",
+                               'Set destination = "logging.googleapis.com/${google_logging_project_bucket_config.<name>.id}".'))
+    return out
+
+
+def rule_dns_peering(resources):
+    out = []
+    for r in _of(resources, "google_dns_managed_zone"):
+        if blocks(r.body, "peering_config") and not blocks(r.body, "private_visibility_config"):
+            out.append(Finding("DNS-PEERING-NETWORK", "FAIL", r.addr,
+                               "A peering zone needs private_visibility_config with the VPC that should use it.",
+                               "Add private_visibility_config { networks { network_url = <consumer vpc>.id } }."))
+    return out
+
+
 def rule_gke_pool(resources):
     out = []
     pools = _of(resources, "google_container_node_pool")
@@ -748,6 +923,14 @@ _NAME_ATTR = {
     "google_compute_instance_template": "name", "google_compute_region_instance_group_manager": "name",
     "google_compute_region_health_check": "name", "google_compute_region_backend_service": "name",
     "google_compute_forwarding_rule": "name", "google_network_connectivity_hub": "name", "google_network_connectivity_spoke": "name",
+    "google_iam_workload_identity_pool": "workload_identity_pool_id", "google_compute_disk": "name",
+    "google_compute_resource_policy": "name", "google_pubsub_schema": "name", "google_monitoring_custom_service": "service_id",
+    "google_healthcare_dataset": "name", "google_compute_network_firewall_policy": "name",
+    "google_clouddeploy_target": "name", "google_clouddeploy_delivery_pipeline": "name",
+    "google_logging_project_bucket_config": "bucket_id",
+    "google_dataproc_cluster": "name", "google_dataflow_job": "name", "google_dataplex_lake": "name",
+    "google_bigquery_analytics_hub_data_exchange": "data_exchange_id", "google_bigquery_analytics_hub_listing": "listing_id",
+    "google_bigtable_instance": "name", "google_data_fusion_instance": "name", "google_composer_environment": "name",
 }
 
 
@@ -772,13 +955,159 @@ def rule_unique_names(resources, request=""):
     return out
 
 
+def _first(body, name):
+    found = blocks(body, name)
+    return found[0] if found else {}
+
+
+def rule_dataproc(resources):
+    out = []
+    has_fw = bool(_of(resources, "google_compute_firewall") or _of(resources, "google_compute_network_firewall_policy_rule"))
+    for r in _of(resources, "google_dataproc_cluster"):
+        cc = _first(r.body, "cluster_config")
+        gce = _first(cc, "gce_cluster_config")
+        if str(attr(gce, "internal_ip_only", "")).strip('"').lower() != "true" or not attr(gce, "subnetwork"):
+            out.append(Finding("DATAPROC-NETWORK", "FAIL", r.addr, "The cluster is not private on its own subnet.",
+                               "In gce_cluster_config set subnetwork = google_compute_subnetwork.<name>.id and internal_ip_only = true (the subnet needs private_ip_google_access)."))
+        if not attr(gce, "service_account"):
+            out.append(Finding("DATAPROC-SA", "FAIL", r.addr, "The cluster uses the default Compute service account.",
+                               "Create a google_service_account, give it roles/dataproc.worker, and set gce_cluster_config.service_account."))
+        for key in ("staging_bucket", "temp_bucket"):
+            if not _REF.search(str(attr(cc, key, ""))):
+                out.append(Finding("DATAPROC-BUCKET", "FAIL", r.addr,
+                                   f"{key} is not a bucket of this design, so Dataproc creates its own and leaves it behind on delete.",
+                                   f"Create a google_storage_bucket with force_destroy = true and set cluster_config.{key} = google_storage_bucket.<name>.name."))
+        workers = _first(cc, "worker_config")
+        if str(attr(workers, "num_instances", "0")).strip('"') not in ("0", ""):
+            out.append(Finding("DATAPROC-SINGLE", "FAIL", r.addr, "The cluster has worker nodes, which costs several times more.",
+                               'Use one master only: master_config num_instances = 1 and software_config override_properties = { "dataproc:dataproc.allow.zero.workers" = "true" }.'))
+        elif "allow.zero.workers" not in json.dumps(cc, default=str):
+            out.append(Finding("DATAPROC-SINGLE", "FAIL", r.addr, "A cluster without workers needs the single-node property.",
+                               'Add software_config { override_properties = { "dataproc:dataproc.allow.zero.workers" = "true" } }.'))
+        if not has_fw:
+            out.append(Finding("DATAPROC-FIREWALL", "FAIL", r.addr, "No firewall rule lets the cluster nodes talk to each other, so creation fails.",
+                               "Add a google_compute_firewall allowing tcp, udp and icmp from the subnet range to the subnet range (direction INGRESS)."))
+    return out
+
+
+def rule_dataflow(resources):
+    out = []
+    for r in _of(resources, "google_dataflow_job"):
+        if not _REF.search(str(attr(r.body, "temp_gcs_location", ""))) and "gs://" not in str(attr(r.body, "temp_gcs_location", "")):
+            out.append(Finding("DATAFLOW-TEMP", "FAIL", r.addr, "The job has no temp_gcs_location.", "Set temp_gcs_location = \"gs://${google_storage_bucket.<name>.name}/tmp\"."))
+        elif "gs://" in str(attr(r.body, "temp_gcs_location", "")) and not _REF.search(str(attr(r.body, "temp_gcs_location", ""))):
+            out.append(Finding("DATAFLOW-TEMP", "FAIL", r.addr, "temp_gcs_location is a typed bucket name, so the job can start before the bucket exists.",
+                               "Use gs://${google_storage_bucket.<name>.name}/tmp."))
+        if not attr(r.body, "service_account_email"):
+            out.append(Finding("DATAFLOW-SA", "FAIL", r.addr, "The workers use the default Compute service account.",
+                               "Create a service account with roles/dataflow.worker and set service_account_email."))
+        if not attr(r.body, "subnetwork"):
+            out.append(Finding("DATAFLOW-NETWORK", "FAIL", r.addr, "No subnetwork is set, so Dataflow looks for the default network that this project does not have.",
+                               "Set subnetwork = google_compute_subnetwork.<name>.self_link and ip_configuration = \"WORKER_IP_PRIVATE\"."))
+        if str(attr(r.body, "on_delete", "")).strip('"') != "cancel":
+            out.append(Finding("DATAFLOW-DELETE", "FAIL", r.addr, "The job would keep running after delete (on_delete is not cancel).", 'Set on_delete = "cancel".'))
+        mw = str(attr(r.body, "max_workers", "")).strip('"')
+        if not mw.isdigit() or int(mw) > 3:
+            out.append(Finding("DATAFLOW-WORKERS", "FAIL", r.addr, "max_workers is missing or above 3, so cost is not bounded.", "Set max_workers = 2."))
+    return out
+
+
+def rule_dataplex(resources):
+    out = []
+    for r in _of(resources, "google_dataplex_asset"):
+        spec = _first(r.body, "resource_spec")
+        if not _REF.search(str(attr(spec, "name", ""))):
+            out.append(Finding("DATAPLEX-ASSET-REF", "FAIL", r.addr, "The asset names its bucket by a typed string, so it can be created before the bucket.",
+                               'Set resource_spec { name = "projects/_/buckets/${google_storage_bucket.<name>.name}" type = "STORAGE_BUCKET" }.'))
+    for r in _of(resources, "google_dataplex_zone"):
+        if not _REF.search(str(attr(r.body, "lake", ""))):
+            out.append(Finding("DATAPLEX-LAKE-REF", "FAIL", r.addr, "The zone names its lake by a typed string.", "Set lake = google_dataplex_lake.<name>.name."))
+    return out
+
+
+def rule_analytics_hub(resources):
+    out = []
+    for r in _of(resources, "google_bigquery_analytics_hub_data_exchange") + _of(resources, "google_bigquery_analytics_hub_listing"):
+        key = "data_exchange_id" if r.type.endswith("data_exchange") else "listing_id"
+        if "-" in str(attr(r.body, key, "")).replace("${random_id.suffix.hex}", ""):
+            out.append(Finding("AHUB-ID-CHARS", "FAIL", r.addr, f"{key} has a hyphen, which Analytics Hub rejects (letters, digits and underscores only).",
+                               f"Use underscores, for example {key} = \"sales_${{random_id.suffix.hex}}\"."))
+    for r in _of(resources, "google_bigquery_analytics_hub_listing"):
+        src = _first(r.body, "bigquery_dataset")
+        if not _REF.search(str(attr(src, "dataset", ""))):
+            out.append(Finding("AHUB-DATASET-REF", "FAIL", r.addr, "The listing names its dataset by a typed string.", "Set bigquery_dataset { dataset = google_bigquery_dataset.<name>.id }."))
+        if not _REF.search(str(attr(r.body, "data_exchange_id", ""))):
+            out.append(Finding("AHUB-EXCHANGE-REF", "FAIL", r.addr, "The listing names its exchange by a typed string.",
+                               "Set data_exchange_id = google_bigquery_analytics_hub_data_exchange.<name>.data_exchange_id."))
+    return out
+
+
+def rule_bigtable(resources):
+    out = []
+    for r in _of(resources, "google_bigtable_instance"):
+        dp = str(attr(r.body, "deletion_protection", "")).strip('"').lower()
+        if dp != "false" and "var.deletion_protection" not in dp:
+            out.append(Finding("BT-DELETE-PROTECT", "FAIL", r.addr, "deletion_protection is not false, so delete cannot remove the instance.", "Set deletion_protection = var.deletion_protection (default false)."))
+        for cl in blocks(r.body, "cluster"):
+            zone = str(attr(cl, "zone", "")).strip('"')
+            if not (zone.startswith("asia-south1-") or zone.startswith("asia-south2-") or zone.startswith("${var.region}-")):
+                out.append(Finding("BT-ZONE", "FAIL", r.addr, "The cluster zone is missing or outside the allowed regions (the guard does not look inside nested blocks).",
+                                   'Set zone = "${var.region}-b" inside the cluster block.'))
+            nodes = str(attr(cl, "num_nodes", "1")).strip('"')
+            if nodes.isdigit() and int(nodes) > 1:
+                out.append(Finding("BT-NODES", "FAIL", r.addr, "More than one node: each SSD node costs about USD 470 a month.", "Use num_nodes = 1."))
+            cid = str(attr(cl, "cluster_id", "")).replace("${random_id.suffix.hex}", "xxxx")
+            if not 6 <= len(cid) <= 30:
+                out.append(Finding("NAME-LENGTH", "FAIL", r.addr, "cluster_id must be 6 to 30 characters.", "Use something like bt-${random_id.suffix.hex}-c1."))
+    return out
+
+
+def rule_data_fusion(resources):
+    out = []
+    for r in _of(resources, "google_data_fusion_instance"):
+        if str(attr(r.body, "type", "")).strip('"') != "DEVELOPER":
+            out.append(Finding("FUSION-EDITION", "FAIL", r.addr, "Only the DEVELOPER edition is cheap enough (BASIC and ENTERPRISE cost several times more).", 'Set type = "DEVELOPER".'))
+    return out
+
+
+def rule_composer(resources):
+    out = []
+    buckets = {r.name for r in _of(resources, "google_storage_bucket")}
+    for r in _of(resources, "google_composer_environment"):
+        cfg = _first(r.body, "config")
+        sw = _first(cfg, "software_config")
+        img = str(attr(sw, "image_version", "")).strip('"')
+        if not re.match(r"^composer-3-airflow-\d+(\.\d+){0,2}(-build\.\d+)?$", img):
+            out.append(Finding("COMPOSER-IMAGE", "FAIL", r.addr, "image_version is not a Composer 3 image (Composer 1 and 2 cost more and clean up less).",
+                               'Set image_version = "composer-3-airflow-2.10.5".'))
+        sc = _first(cfg, "storage_config")
+        if not _REF.search(str(attr(sc, "bucket", ""))):
+            out.append(Finding("COMPOSER-BUCKET", "FAIL", r.addr, "No storage_config bucket of this design, so Composer creates a DAG bucket that stays behind on delete.",
+                               "Create a google_storage_bucket (force_destroy = true, STANDARD, same region) and set config { storage_config { bucket = google_storage_bucket.<name>.name } }."))
+        node = _first(cfg, "node_config")
+        if not attr(node, "service_account"):
+            out.append(Finding("COMPOSER-SA", "FAIL", r.addr, "No environment service account.", "Create a service account and set node_config { service_account = ... } with roles/composer.worker."))
+        if str(attr(cfg, "environment_size", "")).strip('"') != "ENVIRONMENT_SIZE_SMALL":
+            out.append(Finding("COMPOSER-SIZE", "FAIL", r.addr, "environment_size is not ENVIRONMENT_SIZE_SMALL.", 'Set environment_size = "ENVIRONMENT_SIZE_SMALL".'))
+        roles = " ".join(str(attr(m.body, "role", "")) for m in _of(resources, "google_project_iam_member"))
+        if "composer.worker" not in roles:
+            out.append(Finding("COMPOSER-ROLE", "FAIL", r.addr, "The environment service account has no roles/composer.worker grant.",
+                               "Add google_project_iam_member roles/composer.worker for it, and make the environment depend_on it."))
+        if "ServiceAgentV2Ext" not in " ".join(str(attr(m.body, "role", "")) for m in _of(resources, "google_service_account_iam_member")):
+            out.append(Finding("COMPOSER-AGENT", "FAIL", r.addr, "The Composer service agent is not allowed to use the environment service account.",
+                               "Add google_service_account_iam_member on that account, role roles/composer.ServiceAgentV2Ext, member serviceAccount:service-<project number>@cloudcomposer-accounts.iam.gserviceaccount.com."))
+    return out
+
+
 RULES: list[Rule] = [rule_gcp_only, rule_sql_private, rule_sql_peering, rule_open_cidr, rule_public_iam, rule_primitive_roles,
                      rule_sa_key, rule_bucket, rule_hardcoded_secret, rule_run_ingress, rule_cmek, rule_labels,
                      rule_hardcoded_project, rule_gke, rule_vm, rule_redis, rule_external_address, rule_dns_private,
                      rule_runs_as_own_sa, rule_firestore, rule_literal_iam_targets, rule_load_balancer, rule_spanner,
                      rule_function, rule_vpn, rule_filestore, rule_direct_vpc_egress, rule_instance_template, rule_forwarding_rule, rule_peering,
                      rule_ncc, rule_bq_subscription, rule_gke_pool, rule_name_limits, rule_api_order, rule_workflow,
-                     rule_type_allowlist]
+                     rule_type_allowlist, rule_wif, rule_psc, rule_firewall_policy_order, rule_instance_schedule,
+                     rule_snapshot_policy, rule_pubsub_schema, rule_audit_logging, rule_dns_peering,
+                     rule_gcs_subscription, rule_dataproc, rule_dataflow, rule_dataplex, rule_analytics_hub, rule_bigtable, rule_data_fusion, rule_composer]
 
 
 def quick_findings(directory: Path) -> list[dict]:

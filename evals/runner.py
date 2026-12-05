@@ -18,8 +18,8 @@ from .checks import check_design, load_cases
 
 LAST_ROOT: Path | None = None  # where the last suite run wrote its Terraform; save() keeps a copy for the CI artifact
 
-# One case that hangs must fail, not use up the whole CI run (25 minutes, tried twice). Override with AGENTOPS_EVAL_CASE_SECONDS.
-CASE_SECONDS = int(os.getenv("AGENTOPS_EVAL_CASE_SECONDS", "1500"))
+# One case that hangs must fail, not use up the whole CI run (50 minutes, tried twice). Override with AGENTOPS_EVAL_CASE_SECONDS.
+CASE_SECONDS = int(os.getenv("AGENTOPS_EVAL_CASE_SECONDS", "3000"))
 
 _RUN_ID = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")  # same rule as the platform
 

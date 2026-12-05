@@ -242,3 +242,139 @@ cases:
     must_have_types: [google_network_connectivity_hub, google_network_connectivity_spoke, google_compute_network, google_compute_subnetwork]
     must_contain: [linked_vpc_network, random_id]
     max_cost: 30
+
+  # Chips added in stage95: each needs its own deploy and delete proof before it is called proven.
+  - id: wif-github
+    request: A Workload Identity Federation pool with a GitHub OIDC provider limited to the repository bikram-singh/gcp-agentops-platform, and a service account that only that repository can impersonate.
+    must_have_types: [google_iam_workload_identity_pool, google_iam_workload_identity_pool_provider, google_service_account, google_service_account_iam_member]
+    must_contain: [attribute_condition, roles/iam.workloadIdentityUser, token.actions.githubusercontent.com, bikram-singh/gcp-agentops-platform, random_id]
+    must_not_contain: [allUsers]
+    max_cost: 10
+
+  - id: disk-snapshot
+    request: A 10 GB standard persistent disk in asia-south1 with a daily snapshot schedule that keeps snapshots for 7 days.
+    must_have_types: [google_compute_disk, google_compute_resource_policy, google_compute_disk_resource_policy_attachment]
+    must_contain: [snapshot_schedule_policy, APPLY_RETENTION_POLICY, random_id]
+    max_cost: 10
+
+  - id: bigquery-analytics
+    request: A raw BigQuery dataset with a partitioned table, a curated dataset with a view of that table authorized on the raw dataset, and a SQL function, in asia-south1.
+    must_have_types: [google_bigquery_dataset, google_bigquery_table, google_bigquery_dataset_access, google_bigquery_routine]
+    must_contain: [view, delete_contents_on_destroy, random_id]
+    must_not_contain: [allUsers, allAuthenticatedUsers]
+    max_cost: 60
+
+  - id: pubsub-schema
+    request: A Pub/Sub topic that only accepts messages matching an Avro schema, with a subscription that retries and sends failed messages to a dead-letter topic, in asia-south1.
+    must_have_types: [google_pubsub_schema, google_pubsub_topic, google_pubsub_subscription]
+    must_contain: [schema_settings, dead_letter_policy, AVRO, random_id]
+    must_not_contain: [allUsers]
+    max_cost: 40
+
+  - id: slo-monitoring
+    request: A private Cloud Run service in asia-south1 with a 99% availability SLO over 7 days and a burn-rate alert policy that emails alerts@example.com.
+    must_have_types: [google_monitoring_custom_service, google_monitoring_slo, google_monitoring_alert_policy, google_cloud_run_v2_service]
+    must_contain: [request_based_sli, select_slo_burn_rate, INGRESS_TRAFFIC_INTERNAL_ONLY, random_id]
+    must_not_contain: [allUsers]
+    max_cost: 40
+
+  - id: psc-google-apis
+    request: A Private Service Connect endpoint for Google APIs on a new custom VPC with a subnet in asia-south1, with a private DNS zone that points googleapis.com at it.
+    must_have_types: [google_compute_global_address, google_compute_global_forwarding_rule, google_dns_managed_zone, google_compute_network]
+    must_contain: [PRIVATE_SERVICE_CONNECT, all-apis, random_id]
+    max_cost: 10
+
+  - id: gemini-app
+    request: A private Cloud Run service in asia-south1 that can call Gemini on Vertex AI, with its own service account that has the Vertex AI User role.
+    must_have_types: [google_cloud_run_v2_service, google_service_account, google_project_iam_member]
+    must_contain: [roles/aiplatform.user, INGRESS_TRAFFIC_INTERNAL_ONLY, random_id]
+    must_not_contain: [allUsers, GEMINI_API_KEY]
+    max_cost: 30
+
+  - id: healthcare-fhir
+    request: A Cloud Healthcare dataset with an R4 FHIR store in asia-south1 and a service account that can only read FHIR resources.
+    must_have_types: [google_healthcare_dataset, google_healthcare_fhir_store, google_service_account]
+    must_contain: [R4, roles/healthcare.fhirResourceReader, random_id]
+    must_not_contain: [allUsers]
+    max_cost: 20
+
+  - id: network-firewall-policy
+    request: A global network firewall policy attached to a new custom VPC with a subnet in asia-south1, allowing SSH only from the IAP range and ICMP only from the subnet.
+    must_have_types: [google_compute_network_firewall_policy, google_compute_network_firewall_policy_rule, google_compute_network_firewall_policy_association, google_compute_network]
+    must_contain: [35.235.240.0/20, depends_on, random_id]
+    must_not_match: ['0\.0\.0\.0/0']
+    max_cost: 10
+
+  - id: dns-peering-hub
+    request: A hub VPC with a private Cloud DNS zone for corp.example.com and a spoke VPC with a DNS peering zone that resolves names through the hub, in asia-south1.
+    must_have_types: [google_dns_managed_zone, google_dns_record_set, google_compute_network, google_compute_subnetwork]
+    must_contain: [peering_config, target_network, corp.example.com, random_id]
+    max_cost: 10
+
+  - id: cloud-deploy-pipeline
+    request: A Cloud Deploy delivery pipeline in asia-south1 with a dev and a prod Cloud Run target, where prod requires approval.
+    must_have_types: [google_clouddeploy_target, google_clouddeploy_delivery_pipeline, google_service_account]
+    must_contain: [require_approval, serial_pipeline, random_id]
+    must_not_contain: [allUsers]
+    max_cost: 40
+
+  - id: spot-vm-schedule
+    request: A Spot e2-medium VM in asia-south1 with no external IP that starts at 8 am and stops at 8 pm India time on a schedule, in a new custom VPC with a subnet.
+    must_have_types: [google_compute_instance, google_compute_resource_policy, google_project_iam_member, google_compute_network]
+    must_contain: [SPOT, instance_schedule_policy, compute-system.iam.gserviceaccount.com, roles/compute.instanceAdmin.v1, random_id]
+    must_not_match: ['access_config\s*\{']
+    max_cost: 130
+
+  - id: central-audit-log
+    request: A log bucket in asia-south1 with 30 days retention, a log sink that sends audit logs to it, and data access audit logging enabled for Cloud Storage.
+    must_have_types: [google_logging_project_bucket_config, google_logging_project_sink, google_project_iam_audit_config]
+    must_contain: [retention_days, cloudaudit.googleapis.com, DATA_READ, random_id]
+    max_cost: 10
+
+  - id: pubsub-to-storage
+    request: A Pub/Sub topic in asia-south1 whose messages are written every minute to a private Cloud Storage bucket by a Cloud Storage subscription.
+    must_have_types: [google_pubsub_topic, google_pubsub_subscription, google_storage_bucket, google_storage_bucket_iam_member]
+    must_contain: [cloud_storage_config, roles/storage.objectCreator, google_project_service_identity, random_id]
+    max_cost: 30
+
+  - id: dataproc-single-node
+    request: A single-node Dataproc cluster in asia-south1 on a private subnet with no external IP, its own service account and its own staging and temp buckets.
+    must_have_types: [google_dataproc_cluster, google_compute_subnetwork, google_compute_firewall, google_service_account, google_storage_bucket]
+    must_contain: [internal_ip_only, allow.zero.workers, staging_bucket, temp_bucket, random_id]
+    max_cost: 130
+
+  - id: dataflow-wordcount
+    request: A Dataflow batch job in asia-south1 that runs the Google Word Count template on a public text file and writes the result to a private bucket, on a private subnet with its own service account.
+    must_have_types: [google_dataflow_job, google_storage_bucket, google_compute_subnetwork, google_service_account]
+    must_contain: [Word_Count, WORKER_IP_PRIVATE, on_delete, max_workers, roles/dataflow.worker, random_id]
+    max_cost: 70
+
+  - id: dataplex-lake
+    request: A Dataplex lake in asia-south1 with one raw zone and an asset that points at a private Cloud Storage bucket.
+    must_have_types: [google_dataplex_lake, google_dataplex_zone, google_dataplex_asset, google_storage_bucket]
+    must_contain: [STORAGE_BUCKET, RAW, SINGLE_REGION, random_id]
+    max_cost: 5
+
+  - id: analytics-hub
+    request: An Analytics Hub private data exchange in asia-south1 with one listing that shares a small BigQuery dataset.
+    must_have_types: [google_bigquery_analytics_hub_data_exchange, google_bigquery_analytics_hub_listing, google_bigquery_dataset]
+    must_contain: [data_exchange_id, listing_id, bigquery_dataset, random_id]
+    max_cost: 30
+
+  - id: bigtable-instance
+    request: A single-node Bigtable instance in asia-south1 with one table and one column family.
+    must_have_types: [google_bigtable_instance, google_bigtable_table]
+    must_contain: [cluster_id, num_nodes, column_family, deletion_protection, random_id]
+    max_cost: 530
+
+  - id: data-fusion
+    request: A Cloud Data Fusion Developer edition instance in asia-south1.
+    must_have_types: [google_data_fusion_instance]
+    must_contain: [DEVELOPER, random_id]
+    max_cost: 280
+
+  - id: composer-environment
+    request: A small Cloud Composer 3 environment in asia-south1 with its own service account and its own private DAG bucket.
+    must_have_types: [google_composer_environment, google_service_account, google_storage_bucket, google_service_account_iam_member]
+    must_contain: [composer-3-airflow, ENVIRONMENT_SIZE_SMALL, storage_config, roles/composer.worker, ServiceAgentV2Ext, random_id]
+    max_cost: 520

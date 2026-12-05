@@ -13,7 +13,9 @@ from agents.security_reviewer.rules import load_resources
 # Types that are plumbing, not architecture. They are counted instead of drawn.
 _HIDDEN = {"random_id", "random_password", "google_project_service", "google_secret_manager_secret_version",
            "google_sql_database", "google_sql_user", "google_dns_record_set", "google_compute_router_interface",
-           "google_compute_router_peer", "google_certificate_manager_certificate_map_entry", "google_storage_bucket_object"}
+           "google_compute_router_peer", "google_compute_disk_resource_policy_attachment", "google_bigquery_dataset_access",
+           "google_compute_network_firewall_policy_association", "google_compute_network_firewall_policy_rule",
+           "google_iam_workload_identity_pool_provider", "google_healthcare_fhir_store_iam_member", "google_certificate_manager_certificate_map_entry", "google_storage_bucket_object"}
 _IAM_SUFFIX = "_iam_member"
 
 LAYERS = [
@@ -36,19 +38,26 @@ _LAYER = {
     "compute": ("google_compute_instance", "google_compute_instance_template", "google_compute_instance_group_manager",
                 "google_compute_region_instance_group_manager", "google_compute_autoscaler", "google_container_cluster",
                 "google_container_node_pool", "google_cloud_run_v2_service", "google_cloud_run_v2_job",
-                "google_cloudfunctions2_function", "google_cloud_scheduler_job"),
+                "google_cloudfunctions2_function", "google_cloud_scheduler_job", "google_compute_resource_policy",
+                "google_dataproc_cluster", "google_dataflow_job", "google_data_fusion_instance", "google_composer_environment"),
     "flow": ("google_pubsub_topic", "google_pubsub_subscription", "google_workflows_workflow", "google_cloud_tasks_queue",
-             "google_eventarc_trigger"),
+             "google_eventarc_trigger", "google_pubsub_schema", "google_clouddeploy_target", "google_clouddeploy_delivery_pipeline"),
     "data": ("google_sql_database_instance", "google_storage_bucket", "google_bigquery_dataset", "google_bigquery_table",
              "google_firestore_database", "google_redis_instance", "google_spanner_instance", "google_spanner_database",
-             "google_filestore_instance", "google_artifact_registry_repository"),
+             "google_filestore_instance", "google_artifact_registry_repository", "google_compute_disk",
+             "google_bigquery_routine", "google_healthcare_dataset", "google_healthcare_fhir_store",
+             "google_dataplex_lake", "google_dataplex_zone", "google_dataplex_asset", "google_bigquery_analytics_hub_data_exchange",
+             "google_bigquery_analytics_hub_listing", "google_bigtable_instance", "google_bigtable_table"),
     "network": ("google_compute_network", "google_compute_subnetwork", "google_compute_router", "google_compute_router_nat", "google_compute_firewall",
                 "google_compute_address", "google_compute_global_address", "google_vpc_access_connector", "google_service_networking_connection",
                 "google_compute_ha_vpn_gateway", "google_compute_external_vpn_gateway", "google_compute_vpn_tunnel",
-                "google_compute_network_peering", "google_network_connectivity_hub", "google_network_connectivity_spoke"),
-    "identity": ("google_service_account", "google_secret_manager_secret", "google_kms_key_ring", "google_kms_crypto_key"),
+                "google_compute_network_peering", "google_network_connectivity_hub", "google_network_connectivity_spoke", "google_compute_network_firewall_policy"),
+    "identity": ("google_service_account", "google_secret_manager_secret", "google_kms_key_ring", "google_kms_crypto_key",
+                 "google_iam_workload_identity_pool"),
     "ops": ("google_logging_project_sink", "google_logging_metric", "google_monitoring_notification_channel",
-            "google_monitoring_alert_policy", "google_monitoring_uptime_check_config", "google_monitoring_dashboard"),
+            "google_monitoring_alert_policy", "google_monitoring_uptime_check_config", "google_monitoring_dashboard",
+            "google_monitoring_custom_service", "google_monitoring_slo", "google_logging_project_bucket_config",
+            "google_project_iam_audit_config"),
 }
 # Resource type -> icon file in ui/assets/icons (Google Cloud icon set). A type with no entry is drawn without an icon.
 ICONS = {
@@ -85,6 +94,17 @@ ICONS = {
     "google_compute_region_health_check": "Cloud-Load-Balancing", "google_monitoring_uptime_check_config": "Cloud-Monitoring",
     "google_monitoring_dashboard": "Cloud-Monitoring", "google_compute_network_peering": "Virtual-Private-Cloud",
     "google_network_connectivity_hub": "Virtual-Private-Cloud", "google_network_connectivity_spoke": "Virtual-Private-Cloud",
+    "google_iam_workload_identity_pool": "Identity-And-Access-Management", "google_compute_disk": "Persistent-Disk",
+    "google_compute_resource_policy": "Compute-Engine", "google_bigquery_routine": "BigQuery", "google_pubsub_schema": "PubSub",
+    "google_monitoring_custom_service": "Cloud-Monitoring", "google_monitoring_slo": "Cloud-Monitoring",
+    "google_healthcare_dataset": "Cloud-Generic", "google_healthcare_fhir_store": "Cloud-Generic",
+    "google_compute_network_firewall_policy": "Cloud-Firewall-Rules", "google_clouddeploy_target": "Cloud-Generic",
+    "google_clouddeploy_delivery_pipeline": "Cloud-Generic", "google_logging_project_bucket_config": "Cloud-Logging",
+    "google_project_iam_audit_config": "Cloud-Logging",
+    "google_dataproc_cluster": "Cloud-Generic", "google_dataflow_job": "Cloud-Generic", "google_dataplex_lake": "Cloud-Generic",
+    "google_dataplex_zone": "Cloud-Generic", "google_dataplex_asset": "Cloud-Generic", "google_bigquery_analytics_hub_data_exchange": "BigQuery",
+    "google_bigquery_analytics_hub_listing": "BigQuery", "google_bigtable_instance": "Bigtable", "google_bigtable_table": "Bigtable",
+    "google_data_fusion_instance": "Cloud-Generic", "google_composer_environment": "Cloud-Generic",
 }
 _TYPE_LAYER = {t: k for k, ts in _LAYER.items() for t in ts}
 _REF = re.compile(r"\b(google_[a-z0-9_]+)\.([A-Za-z0-9_]+)")
@@ -118,6 +138,18 @@ _FRIENDLY = {
     "google_monitoring_uptime_check_config": "Uptime check", "google_monitoring_dashboard": "Dashboard",
     "google_compute_network_peering": "VPC peering", "google_network_connectivity_hub": "NCC hub",
     "google_network_connectivity_spoke": "NCC spoke",
+    "google_iam_workload_identity_pool": "Workload identity pool", "google_compute_disk": "Persistent disk",
+    "google_compute_resource_policy": "Resource policy", "google_bigquery_routine": "BigQuery routine",
+    "google_pubsub_schema": "Pub/Sub schema", "google_monitoring_custom_service": "Monitoring service",
+    "google_monitoring_slo": "SLO", "google_healthcare_dataset": "Healthcare dataset", "google_healthcare_fhir_store": "FHIR store",
+    "google_compute_network_firewall_policy": "Firewall policy", "google_clouddeploy_target": "Deploy target",
+    "google_clouddeploy_delivery_pipeline": "Delivery pipeline", "google_logging_project_bucket_config": "Log bucket",
+    "google_project_iam_audit_config": "Audit log config",
+    "google_dataproc_cluster": "Dataproc cluster", "google_dataflow_job": "Dataflow job", "google_dataplex_lake": "Dataplex lake",
+    "google_dataplex_zone": "Dataplex zone", "google_dataplex_asset": "Dataplex asset",
+    "google_bigquery_analytics_hub_data_exchange": "Analytics Hub exchange", "google_bigquery_analytics_hub_listing": "Analytics Hub listing",
+    "google_bigtable_instance": "Bigtable", "google_bigtable_table": "Bigtable table", "google_data_fusion_instance": "Data Fusion",
+    "google_composer_environment": "Composer",
 }
 
 

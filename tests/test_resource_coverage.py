@@ -36,7 +36,7 @@ def test_common_services_are_allowed():
 
 
 def test_load_balancer_and_other_unlisted_types_stay_blocked():
-    plan = {"resource_changes": [rc("lb", "google_compute_interconnect_attachment"), rc("df", "google_dataflow_job")]}
+    plan = {"resource_changes": [rc("lb", "google_compute_interconnect_attachment"), rc("df", "google_datastream_stream")]}
     v = guard.evaluate_plan(plan, 10, 100)
     assert len(v) == 2 and all("allowlist" in x for x in v)
 

@@ -1,0 +1,151 @@
+"""The 8 data engineering chips added in stage96, plus the higher caps and longer timeouts."""
+import re
+from pathlib import Path
+
+import pytest
+import yaml
+
+from agents.common import config
+from agents.deployer import guard, teardown, tools
+from agents.security_reviewer.rules import load_resources, quick_findings, review_directory
+from evals import checks, runner
+
+ROOT = Path(__file__).resolve().parents[1]
+FIX = ROOT / "tests" / "fixtures" / "stage96"
+NEW_TYPES = {
+    "google_dataproc_cluster", "google_dataflow_job", "google_dataplex_lake", "google_dataplex_zone", "google_dataplex_asset",
+    "google_bigquery_analytics_hub_data_exchange", "google_bigquery_analytics_hub_listing", "google_bigtable_instance",
+    "google_bigtable_table", "google_data_fusion_instance", "google_composer_environment",
+}
+CHIP_CASE = {
+    "Pub/Sub to Storage": ("pubsub-to-storage", "gcs"), "Dataproc": ("dataproc-single-node", "dataproc"),
+    "Dataflow": ("dataflow-wordcount", "dataflow"), "Dataplex": ("dataplex-lake", "dataplex"),
+    "Analytics Hub": ("analytics-hub", "ahub"), "Bigtable": ("bigtable-instance", "bigtable"),
+    "Data Fusion": ("data-fusion", "fusion"), "Composer": ("composer-environment", "composer"),
+}
+
+
+def _fails(tmp_path, hcl):
+    (tmp_path / "main.tf").write_text(hcl)
+    return {f["rule"] for f in review_directory(tmp_path)["findings"] if f["severity"] == "FAIL"}
+
+
+def _cases():
+    return {c["id"]: c for c in yaml.safe_load(open(ROOT / "evals" / "cases.yaml", encoding="utf-8"))["cases"]}
+
+
+def test_types_apis_and_prices():
+    assert NEW_TYPES <= guard.ALLOWED_TYPES
+    assert {"dataproc.googleapis.com", "dataflow.googleapis.com", "dataplex.googleapis.com", "analyticshub.googleapis.com",
+            "bigtableadmin.googleapis.com", "bigtable.googleapis.com", "datafusion.googleapis.com", "composer.googleapis.com"} <= guard.ALLOWED_APIS
+    data = yaml.safe_load(open(ROOT / "policies" / "cost_assumptions.yaml", encoding="utf-8"))
+    assert NEW_TYPES <= set(data["resources"]) | set(data["free_types"])
+    assert "google_bigtable_instance" in guard.DELETION_PROTECTED_TYPES
+
+
+def test_chips_are_listed_once_slow_ones_last():
+    src = (ROOT / "ui" / "app.py").read_text(encoding="utf-8")
+    cases = _cases()
+    for chip, (case, _) in CHIP_CASE.items():
+        assert src.count(f"['{chip}',") == 1, chip
+        assert case in cases
+    assert src.index("['Central audit log',") < src.index("['Pub/Sub to Storage',")
+    assert src.index("['Bigtable',") < src.index("['Data Fusion',") < src.index("['Composer',") < src.index("['Insecure: public bucket',")
+    chips = dict(re.findall(r"\['([^']+)','([^']+)'\]", src))
+    for chip, (case, _) in CHIP_CASE.items():
+        assert chips[chip] == cases[case]["request"]
+    assert len(cases) >= 57
+
+
+@pytest.mark.parametrize("chip", sorted(CHIP_CASE))
+def test_fixture_satisfies_its_eval_case_reviewer_and_guard(chip, monkeypatch):
+    case_id, folder = CHIP_CASE[chip]
+    monkeypatch.setattr(config, "OUTPUT_DIR", str(FIX))
+    directory = FIX / folder
+    result = checks.check_design(_cases()[case_id], directory)
+    assert result["failures"] == [], result["failures"]
+    resources, errors = load_resources(directory)
+    assert not errors and resources
+    assert [f for f in quick_findings(directory) if f["severity"] == "FAIL"] == []
+    from tests.test_stage95_chips import _plan_from
+    assert guard.evaluate_plan(_plan_from(directory), 50, 5000, project="sandbox-x") == []
+
+
+# ---- reviewer rules -------------------------------------------------------------------------------------------------
+
+def test_dataproc_must_be_private_single_node_with_own_buckets_and_firewall(tmp_path):
+    bad = ('resource "google_dataproc_cluster" "c" {\n name = "c"\n cluster_config {\n  worker_config {\n   num_instances = 2\n  }\n }\n}\n')
+    assert {"DATAPROC-NETWORK", "DATAPROC-SA", "DATAPROC-BUCKET", "DATAPROC-SINGLE", "DATAPROC-FIREWALL"} <= _fails(tmp_path, bad)
+
+
+def test_dataflow_needs_bounded_private_workers_and_cancel_on_delete(tmp_path):
+    bad = 'resource "google_dataflow_job" "j" {\n name = "j"\n temp_gcs_location = "gs://x/tmp"\n}\n'
+    assert {"DATAFLOW-TEMP", "DATAFLOW-SA", "DATAFLOW-NETWORK", "DATAFLOW-DELETE", "DATAFLOW-WORKERS"} <= _fails(tmp_path, bad)
+
+
+def test_dataplex_asset_must_reference_its_bucket_and_zone_its_lake(tmp_path):
+    bad = ('resource "google_dataplex_asset" "a" {\n resource_spec {\n  name = "projects/_/buckets/b"\n  type = "STORAGE_BUCKET"\n }\n}\n'
+           'resource "google_dataplex_zone" "z" {\n lake = "l"\n}\n')
+    assert {"DATAPLEX-ASSET-REF", "DATAPLEX-LAKE-REF"} <= _fails(tmp_path, bad)
+
+
+def test_analytics_hub_ids_cannot_have_hyphens(tmp_path):
+    bad = ('resource "google_bigquery_analytics_hub_data_exchange" "e" {\n data_exchange_id = "my-exchange"\n}\n'
+           'resource "google_bigquery_analytics_hub_listing" "l" {\n listing_id = "my-listing"\n data_exchange_id = "x"\n bigquery_dataset {\n  dataset = "p/d"\n }\n}\n')
+    assert {"AHUB-ID-CHARS", "AHUB-DATASET-REF", "AHUB-EXCHANGE-REF"} <= _fails(tmp_path, bad)
+
+
+def test_bigtable_zone_nodes_and_protection(tmp_path):
+    bad = ('resource "google_bigtable_instance" "b" {\n name = "bt-x"\n deletion_protection = true\n cluster {\n  cluster_id = "c1-abcdef"\n  zone = "us-central1-b"\n  num_nodes = 3\n }\n}\n')
+    assert {"BT-DELETE-PROTECT", "BT-ZONE", "BT-NODES"} <= _fails(tmp_path, bad)
+
+
+def test_data_fusion_only_developer_edition(tmp_path):
+    assert "FUSION-EDITION" in _fails(tmp_path, 'resource "google_data_fusion_instance" "f" {\n name = "f"\n type = "ENTERPRISE"\n}\n')
+
+
+def test_composer_needs_composer3_own_bucket_roles_and_small_size(tmp_path):
+    bad = ('resource "google_composer_environment" "c" {\n name = "c"\n config {\n  software_config {\n   image_version = "composer-2.9.0-airflow-2.7.3"\n  }\n }\n}\n')
+    assert {"COMPOSER-IMAGE", "COMPOSER-BUCKET", "COMPOSER-SA", "COMPOSER-SIZE", "COMPOSER-ROLE", "COMPOSER-AGENT"} <= _fails(tmp_path, bad)
+
+
+def test_cloud_storage_subscription_waits_for_the_bucket_grant(tmp_path):
+    bad = ('resource "google_pubsub_subscription" "s" {\n name = "s"\n topic = "t"\n cloud_storage_config {\n  bucket = "b"\n }\n}\n')
+    assert {"GCS-SUB-ORDER", "GCS-SUB-BUCKET"} <= _fails(tmp_path, bad)
+
+
+@pytest.mark.parametrize("rtype", sorted({"google_dataproc_cluster", "google_dataflow_job", "google_dataplex_lake", "google_bigtable_instance",
+                                          "google_data_fusion_instance", "google_composer_environment",
+                                          "google_bigquery_analytics_hub_data_exchange"}))
+def test_data_resources_must_wait_for_their_api(tmp_path, rtype):
+    assert "API-ORDER" in _fails(tmp_path, f'resource "{rtype}" "x" {{\n name = "x"\n}}\n')
+
+
+def test_unique_names_apply(tmp_path):
+    assert "UNIQUE-NAME" in _fails(tmp_path, 'resource "google_bigtable_instance" "b" {\n name = "bigtable1"\n}\n')
+
+
+# ---- caps and timeouts ------------------------------------------------------------------------------------------------
+
+def test_cap_and_timeouts_were_raised():
+    assert "default     = 70000" in (ROOT / "platform" / "ui_hosting.tf").read_text(encoding="utf-8")
+    src = (ROOT / "agents" / "deployer" / "tools.py").read_text(encoding="utf-8")
+    assert "timeout=1800" not in src and src.count("timeout=3600") == 4
+    assert (ROOT / "agents" / "deployer" / "teardown.py").read_text(encoding="utf-8").count("timeout=3600") == 3
+    assert tools.STALE_LOCK_MINUTES >= 75
+    assert runner.CASE_SECONDS >= 3000
+
+
+def test_combined_cost_cap_blocks_a_run_that_would_exceed_one_lakh(tmp_path, monkeypatch):
+    import json
+    monkeypatch.setattr(config, "OUTPUT_DIR", str(tmp_path))
+    monkeypatch.setenv("AGENTOPS_TOTAL_MAX_INR", "100000")
+    monkeypatch.setattr("agents.common.fx.usd_inr", lambda: {"rate": 100.0})
+    for name, high in (("a", 600), ("b", 500)):
+        d = tmp_path / name
+        d.mkdir()
+        (d / "plan_summary.json").write_text(json.dumps({"cost": {"high": high}}))
+    (tmp_path / "a" / "APPLIED.json").write_text("{}")
+    assert "combined cap" in tools.live_cap_reason("b")      # 600 + 500 > 1000
+    (tmp_path / "b" / "plan_summary.json").write_text(json.dumps({"cost": {"high": 300}}))
+    assert tools.live_cap_reason("b") is None                 # 600 + 300 <= 1000

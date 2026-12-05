@@ -54,6 +54,8 @@ def _estimate(run_id: str, live_pricing: bool = True) -> dict:
     for r in resources:
         if r.type in free:
             continue
+        if r.type == "google_compute_global_forwarding_rule" and str(attr(r.body, "target", "")).strip('"') in ("all-apis", "vpc-sc"):
+            continue  # a Private Service Connect endpoint for Google APIs has no hourly charge (traffic is billed per GB)
         spec = priced.get(r.type)
         if spec is None:
             unpriced.append(r.addr)

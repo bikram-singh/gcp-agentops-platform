@@ -43,6 +43,28 @@ free_types:
   - google_network_connectivity_hub
   - google_network_connectivity_spoke
   - google_dns_record_set
+  - google_iam_workload_identity_pool
+  - google_iam_workload_identity_pool_provider
+  - google_compute_resource_policy
+  - google_compute_disk_resource_policy_attachment
+  - google_bigquery_dataset_access
+  - google_bigquery_routine
+  - google_pubsub_schema
+  - google_monitoring_custom_service
+  - google_monitoring_slo
+  - google_healthcare_dataset
+  - google_healthcare_fhir_store_iam_member
+  - google_compute_network_firewall_policy
+  - google_compute_network_firewall_policy_rule
+  - google_compute_network_firewall_policy_association
+  - google_clouddeploy_target
+  - google_project_iam_audit_config
+  - google_dataplex_lake
+  - google_dataplex_zone
+  - google_dataplex_asset
+  - google_bigquery_analytics_hub_data_exchange
+  - google_bigquery_analytics_hub_listing
+  - google_bigtable_table
   - google_service_account_iam_member
   - google_storage_bucket_iam_member
   - google_pubsub_topic_iam_member
@@ -100,6 +122,15 @@ resources:
   google_monitoring_uptime_check_config: {low: 0, high: 1, note: "the first 1 million checks a month are free"}
   google_compute_region_instance_group_manager: {low: 10, high: 40, always_on: true, note: "the VMs it runs (two e2-micro by default), billed per hour"}
   google_compute_region_backend_service: {low: 0, high: 2, always_on: false, note: "internal passthrough balancer; no hourly charge, data processing billed per GB"}
+  google_compute_disk: {low: 0.4, high: 2, note: "persistent disk, billed per GB-month (10 GB standard disk)"}
+  google_healthcare_fhir_store: {low: 0, high: 2, note: "storage and API operations; empty stores cost almost nothing"}
+  google_clouddeploy_delivery_pipeline: {low: 0, high: 15, note: "the first active pipeline per billing account is free"}
+  google_logging_project_bucket_config: {low: 0, high: 2, note: "ingestion per GiB and retention beyond 30 days"}
+  google_dataproc_cluster: {low: 45, high: 120, always_on: true, note: "single-node cluster on e2-standard-2 plus the Dataproc fee, billed per hour while it exists"}
+  google_dataflow_job: {low: 0, high: 60, note: "billed per vCPU-hour only while the job runs; a streaming job runs until it is cancelled"}
+  google_bigtable_instance: {low: 470, high: 520, always_on: true, note: "one SSD node is about USD 0.65 an hour (billed hourly, so a 30-minute test costs a few rupees) plus storage"}
+  google_data_fusion_instance: {low: 240, high: 270, always_on: true, note: "Developer edition is about USD 0.35 an hour (billed hourly), takes 15 to 30 minutes to create"}
+  google_composer_environment: {low: 300, high: 500, always_on: true, note: "Composer 3 small environment, billed per hour (a 1-hour test costs a few hundred rupees), takes 20 to 35 minutes to create"}
 sql_tier_ranges:
   db-f1-micro: [7, 12]
   db-g1-small: [25, 35]

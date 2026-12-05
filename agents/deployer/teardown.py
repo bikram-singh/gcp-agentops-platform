@@ -48,7 +48,7 @@ def destroy_run(run_id: str) -> dict:
     marker = next((m for m in ("APPLIED.json", "APPLY_FAILED.json", "APPLYING.json") if (run_dir / m).exists()), None)
     if marker is None:
         return {"status": "refused", "reason": f"Nothing to destroy: '{run_id}' was never applied."}
-    result = run_tf(["destroy", "-auto-approve", "-input=false", "-no-color", "-var", f"project_id={project}"], run_dir, timeout=1800)
+    result = run_tf(["destroy", "-auto-approve", "-input=false", "-no-color", "-var", f"project_id={project}"], run_dir, timeout=3600)
     output = (result.stdout + result.stderr)[-3000:]
     if result.returncode != 0 and "deletion_protection" in output.lower().replace(" ", "_") and drop_protection(run_dir):
         # A protected resource blocked the destroy: switch the protection off, apply only that change, then destroy again.
@@ -57,9 +57,9 @@ def destroy_run(run_id: str) -> dict:
         listing = run_tf(["state", "list"], run_dir, timeout=300)
         present = listing.stdout.splitlines() if listing.returncode == 0 else []
         targets = [f"-target={a}" for a in protected_addresses(run_dir) if any(x == a or x.startswith(a + "[") for x in present)]
-        step = run_tf(["apply", *targets, *base], run_dir, timeout=1800) if targets else None
+        step = run_tf(["apply", *targets, *base], run_dir, timeout=3600) if targets else None
         if step is None or step.returncode == 0:
-            result = run_tf(["destroy", *base], run_dir, timeout=1800)
+            result = run_tf(["destroy", *base], run_dir, timeout=3600)
             output = (result.stdout + result.stderr)[-3000:]
         else:
             output = (step.stdout + step.stderr)[-3000:]

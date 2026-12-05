@@ -132,11 +132,11 @@ def test_a_reloaded_page_only_picks_up_its_own_job_when_hosted(jobs, monkeypatch
 
 
 def test_reviewer_flags_a_type_the_platform_cannot_deploy(tmp_path):
-    (tmp_path / "main.tf").write_text('resource "google_dataflow_job" "j" {\n  name = "x"\n}\n'
+    (tmp_path / "main.tf").write_text('resource "google_datastream_stream" "j" {\n  name = "x"\n}\n'
                                       'resource "google_storage_bucket" "b" {\n  name = "x"\n}\n')
     found = [f for f in rules.quick_findings(tmp_path)]
     flagged = [f for f in found if f["rule"] == "TYPE-ALLOWLIST"]
-    assert [f["resource"] for f in flagged] == ["google_dataflow_job.j"]
+    assert [f["resource"] for f in flagged] == ["google_datastream_stream.j"]
 
 
 def test_observer_records_health_and_drift_for_the_page(tmp_path, monkeypatch):
