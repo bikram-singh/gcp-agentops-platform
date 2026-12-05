@@ -21,6 +21,7 @@ import os
 import re
 import shutil
 import threading
+import time
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -477,20 +478,26 @@ def _design_work(request_text: str):
         from agents.orchestrator.design import build_design_agent
 
         base = Path(config.OUTPUT_DIR)
-        before = {d.name for d in base.iterdir()} if base.is_dir() else set()
+        t0 = time.time() - 2
         asyncio.run(_stream(build_design_agent(), request_text, j))
+        # The generator picks a short run id from the request, so a repeat request can rewrite an existing run folder.
+        # The run of this design is the folder whose Terraform files were written while the job was running.
+        written = {}
         if base.is_dir():
-            dirs = [d for d in base.iterdir() if d.is_dir() and _RUN_ID.match(d.name)]
-            new = [d for d in dirs if d.name not in before]
-            if new:
-                best = max(new, key=lambda p: p.stat().st_mtime)
-                j["run_id"] = best.name
-                (best / "REQUEST.txt").write_text(request_text.strip()[:600], encoding="utf-8")
-                u = j.get("usage") or {}
-                _save_usage(best, "design", u)
-                audit.record("designed", best.name, request=request_text.strip()[:200],
-                             tokens=u.get("total_tokens"), usd=u.get("usd"), model=u.get("model"))
-                return
+            for d in base.iterdir():
+                if d.is_dir() and _RUN_ID.match(d.name):
+                    stamps = [f.stat().st_mtime for f in d.glob("*.tf")]
+                    if stamps and max(stamps) >= t0:
+                        written[d] = max(stamps)
+        if written:
+            best = max(written, key=written.get)
+            j["run_id"] = best.name
+            (best / "REQUEST.txt").write_text(request_text.strip()[:600], encoding="utf-8")
+            u = j.get("usage") or {}
+            _save_usage(best, "design", u)
+            audit.record("designed", best.name, request=request_text.strip()[:200],
+                         tokens=u.get("total_tokens"), usd=u.get("usd"), model=u.get("model"))
+            return
         steps = j.get("steps") or []
         last = steps[-1] if steps else {}
         raise RuntimeError("The design stopped before any Terraform was written. Last step: %s: %s" % (

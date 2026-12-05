@@ -205,6 +205,7 @@ def test_design_is_written_to_the_audit_trail(local, monkeypatch):
 
     async def fake_stream(agent, text, job):
         (base / "new-run").mkdir()
+        (base / "new-run" / "main.tf").write_text("# terraform")
 
     monkeypatch.setattr(actions, "_stream", fake_stream)
     job = {"steps": []}
@@ -342,3 +343,32 @@ def test_design_that_writes_nothing_fails_loudly_and_never_reuses_an_old_run(tmp
         actions._design_work("A Cloud Spanner instance")(job)
     assert (old / "REQUEST.txt").read_text() == "original request"
     assert "run_id" not in job
+
+
+def test_design_that_rewrites_an_existing_run_folder_is_found(tmp_path, monkeypatch):
+    import os
+    import time
+
+    from ui import actions
+
+    old = tmp_path / "spanner-asia"
+    old.mkdir()
+    (old / "main.tf").write_text("# first design")
+    past = time.time() - 3600
+    os.utime(old / "main.tf", (past, past))
+    other = tmp_path / "vm-priv-f357"
+    other.mkdir()
+    (other / "main.tf").write_text("# untouched")
+    os.utime(other / "main.tf", (past, past))
+    monkeypatch.setattr(actions.config, "OUTPUT_DIR", str(tmp_path))
+
+    async def fake_stream(agent, text, job):
+        (old / "main.tf").write_text("# second design, same run id")
+
+    monkeypatch.setattr(actions, "_stream", fake_stream)
+    monkeypatch.setattr("agents.orchestrator.design.build_design_agent", lambda: object())
+    job = {"steps": []}
+    actions._design_work("A Cloud Spanner instance")(job)
+    assert job["run_id"] == "spanner-asia"
+    assert (old / "REQUEST.txt").read_text().startswith("A Cloud Spanner")
+    assert not (other / "REQUEST.txt").exists()
