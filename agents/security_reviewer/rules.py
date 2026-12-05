@@ -521,6 +521,22 @@ def rule_gke_pool(resources):
         out.append(Finding("GKE-NODE-ROLES", "FAIL", pools[0].addr,
                            "The node service account has no role, so nodes cannot write logs or pull images and the pool never turns healthy.",
                            "Grant roles/container.defaultNodeServiceAccount to the node service account with google_project_iam_member."))
+    for r in _of(resources, "google_container_cluster") + pools:
+        if r.type == "google_container_cluster" and str(attr(r.body, "enable_autopilot", "false")).lower() == "true":
+            continue
+        ncs = blocks(r.body, "node_config")
+        disk_ok = bool(ncs) and all(str(attr(nc, "disk_type", "")).strip('"') == "pd-standard"
+                                    and str(attr(nc, "disk_size_gb", "100")).isdigit() and int(str(attr(nc, "disk_size_gb", "100"))) <= 50
+                                    for nc in ncs)
+        if not disk_ok:
+            out.append(Finding("GKE-DISK", "FAIL", r.addr,
+                               "The node disks are not small standard disks. The default is 100 GB of SSD per node, and the sandbox quota is 250 GB of "
+                               "SSD per region, so the deploy fails with 'Quota SSD_TOTAL_GB exceeded'.",
+                               'In node_config set disk_size_gb = 30 and disk_type = "pd-standard" (on the cluster as well, for its temporary default pool).'))
+        if r.type == "google_container_cluster" and not re.search(r'-[a-f]"?$', str(attr(r.body, "location", "")).strip()):
+            out.append(Finding("GKE-ZONAL", "FAIL", r.addr,
+                               "The cluster location is a whole region, so nodes are created in 3 zones and use 3 times the quota.",
+                               'Use a single zone, for example location = "${var.region}-a".'))
     for r in _of(resources, "google_container_node_pool"):
         if not blocks(r.body, "management"):
             out.append(Finding("GKE-POOL-MGMT", "WARN", r.addr, "Auto-repair and auto-upgrade are not set.",

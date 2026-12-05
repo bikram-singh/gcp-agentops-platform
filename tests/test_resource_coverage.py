@@ -626,3 +626,54 @@ def test_workflow_must_not_be_protected_in_the_design(tmp_path):
 
 def test_guard_blocks_a_protected_workflow():
     assert "google_workflows_workflow" in guard.DELETION_PROTECTED_TYPES
+
+
+GOLDEN_GKE = '''
+resource "google_container_cluster" "c" {
+  name = "c-${random_id.suffix.hex}"
+  location = "${var.region}-a"
+  remove_default_node_pool = true
+  initial_node_count = 1
+  deletion_protection = false
+  node_config {
+    machine_type = "e2-medium"
+    disk_size_gb = 30
+    disk_type = "pd-standard"
+  }
+}
+resource "google_container_node_pool" "np" {
+  name = "np-${random_id.suffix.hex}"
+  cluster = google_container_cluster.c.name
+  location = "${var.region}-a"
+  node_count = 1
+  management {
+    auto_repair = true
+    auto_upgrade = true
+  }
+  node_config {
+    machine_type = "e2-medium"
+    spot = true
+    disk_size_gb = 30
+    disk_type = "pd-standard"
+    workload_metadata_config { mode = "GKE_METADATA" }
+  }
+}
+resource "google_project_iam_member" "n" {
+  project = var.project_id
+  role = "roles/container.defaultNodeServiceAccount"
+  member = "serviceAccount:x"
+}
+'''
+
+
+def test_gke_standard_small_zonal_passes_and_default_disks_fail(tmp_path):
+    assert not ids(review(tmp_path, GOLDEN_GKE), "FAIL") & {"GKE-DISK", "GKE-ZONAL", "GKE-NODE-ROLES"}
+    default_disk = GOLDEN_GKE.replace("    disk_size_gb = 30\n    disk_type = \"pd-standard\"\n", "")
+    assert "GKE-DISK" in ids(review(tmp_path, default_disk), "FAIL")
+    regional = GOLDEN_GKE.replace('location = "${var.region}-a"\n  remove_default', 'location = var.region\n  remove_default')
+    assert "GKE-ZONAL" in ids(review(tmp_path, regional), "FAIL")
+
+
+def test_gke_autopilot_is_not_held_to_the_standard_disk_rules(tmp_path):
+    tf = 'resource "google_container_cluster" "c" {\n  name = "c-${random_id.suffix.hex}"\n  location = var.region\n  enable_autopilot = true\n}\n'
+    assert not ids(review(tmp_path, tf), "FAIL") & {"GKE-DISK", "GKE-ZONAL"}

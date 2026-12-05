@@ -90,7 +90,10 @@ Rules:
 - GKE Standard (only when the request says Standard or node pools): google_container_cluster with remove_default_node_pool = true
   and initial_node_count = 1, private nodes, workload_identity_config, deletion_protection = var.deletion_protection, a subnet with
   private_ip_google_access = true and secondary ranges, a node service account with roles/container.defaultNodeServiceAccount granted by
-  google_project_iam_member (also set it as node_config.service_account on the cluster so the temporary default pool uses it); plus a separate google_container_node_pool with node_count = 1, management
+  google_project_iam_member (also set it as node_config.service_account on the cluster so the temporary default pool uses it).
+  The sandbox has a small disk quota (250 GB of SSD per region), so: location = a single zone ("${var.region}-a", never the bare region, which
+  would create nodes in 3 zones), and BOTH the cluster node_config and the pool node_config get disk_size_gb = 30 and disk_type = "pd-standard"
+  (the default is 100 GB of pd-balanced per node and exhausts the quota). Plus a separate google_container_node_pool with node_count = 1 (no autoscaling), management
   { auto_repair = true auto_upgrade = true }, node_config { machine_type = "e2-medium", spot = true, service_account = its own service
   account, oauth_scopes = ["https://www.googleapis.com/auth/cloud-platform"], workload_metadata_config { mode = "GKE_METADATA" } }.
 - Filestore (google_filestore_instance): tier = "BASIC_HDD", location = a zone of the region (for example "${var.region}-a"),
