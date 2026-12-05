@@ -19,7 +19,15 @@ from agents.common import audit, config, hosting
 from .teardown import destroy_run
 from .tools import live_runs
 
-MAX_ATTEMPTS = 3
+MAX_ATTEMPTS = 6
+# Minutes to wait after the 1st, 2nd, ... failed delete before trying again. Google often needs a few minutes before a
+# dependent resource (a network, a private connection) can be removed, so retrying every 2 minutes is too soon.
+RETRY_MINUTES = (2, 5, 10, 20, 30)
+
+
+def reap_state(run_dir: Path) -> dict:
+    """What the reaper knows about a run's failed deletes: attempts, next_try and gave_up."""
+    return _read(run_dir / "REAP.json")
 
 
 def _float(name: str, default: str) -> float:
@@ -52,7 +60,7 @@ def _read(path: Path) -> dict:
 def live_since(run_dir: Path) -> datetime | None:
     if (run_dir / "DESTROYED.json").exists():
         return None
-    for marker, key in (("APPLIED.json", "applied_at"), ("APPLY_FAILED.json", "at")):
+    for marker, key in (("APPLIED.json", "applied_at"), ("APPLY_FAILED.json", "at"), ("APPLYING.json", "at")):
         if (run_dir / marker).exists():
             raw = _read(run_dir / marker).get(key)
             try:
@@ -100,6 +108,12 @@ def sweep(now: datetime | None = None, destroy=destroy_run, lock: threading.Lock
         reap = _read(run_dir / "REAP.json")
         if int(reap.get("attempts", 0)) >= MAX_ATTEMPTS:
             continue
+        try:
+            wait_until = datetime.fromisoformat(reap["next_try"]) if reap.get("next_try") else None
+        except ValueError:
+            wait_until = None
+        if wait_until is not None and wait_until > now:
+            continue
         if lock is not None and not lock.acquire(blocking=False):
             break  # a person's job is running; try again next cycle
         try:
@@ -110,8 +124,17 @@ def sweep(now: datetime | None = None, destroy=destroy_run, lock: threading.Lock
                 audit.record("auto_deleted", run_id, hours=auto_delete_hours())
             else:
                 attempts = int(reap.get("attempts", 0)) + 1
-                (run_dir / "REAP.json").write_text(json.dumps({"attempts": attempts}), encoding="utf-8")
-                audit.record("auto_delete_failed", run_id, attempts=attempts, reason=str(res.get("reason") or res.get("status"))[:200])
+                gave_up = attempts >= MAX_ATTEMPTS
+                pause = RETRY_MINUTES[min(attempts, len(RETRY_MINUTES)) - 1]
+                state = {"attempts": attempts, "gave_up": gave_up,
+                         "next_try": None if gave_up else (now + timedelta(minutes=pause)).isoformat(),
+                         "reason": str(res.get("reason") or res.get("status"))[:200]}
+                (run_dir / "REAP.json").write_text(json.dumps(state), encoding="utf-8")
+                audit.record("auto_delete_failed", run_id, attempts=attempts, reason=state["reason"],
+                             next_try_in_minutes=None if gave_up else pause)
+                if gave_up:
+                    audit.record("auto_delete_gave_up", run_id, attempts=attempts,
+                                 note="delete it from the Delete resources tab and check the sandbox project")
             done.append({"run_id": run_id, **{k: res.get(k) for k in ("status",)}})
         finally:
             hosting.set_actor(None)

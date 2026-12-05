@@ -45,7 +45,7 @@ def destroy_run(run_id: str) -> dict:
     if not project or project == PLATFORM_PROJECT:
         return {"status": "refused", "reason": "AGENTOPS_SANDBOX_PROJECT must be set and must not be the platform project."}
     run_dir = Path(config.OUTPUT_DIR) / run_id
-    marker = next((m for m in ("APPLIED.json", "APPLY_FAILED.json") if (run_dir / m).exists()), None)
+    marker = next((m for m in ("APPLIED.json", "APPLY_FAILED.json", "APPLYING.json") if (run_dir / m).exists()), None)
     if marker is None:
         return {"status": "refused", "reason": f"Nothing to destroy: '{run_id}' was never applied."}
     result = run_tf(["destroy", "-auto-approve", "-input=false", "-no-color", "-var", f"project_id={project}"], run_dir, timeout=1800)

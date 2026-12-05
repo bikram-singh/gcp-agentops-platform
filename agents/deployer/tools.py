@@ -58,13 +58,18 @@ def max_live_runs() -> int:
         return 3
 
 
+# APPLYING.json is written before Terraform starts. If the server restarts in the middle of an apply, the run still counts as live,
+# so the 30-minute auto-delete and the Delete tab can clean up whatever was created.
+LIVE_MARKERS = ("APPLIED.json", "APPLY_FAILED.json", "APPLYING.json")
+
+
 def live_runs() -> list[str]:
     """Runs that have resources in the sandbox right now (deployed, or a deploy that failed part-way)."""
     base = Path(config.OUTPUT_DIR)
     if not base.is_dir():
         return []
     return sorted(d.name for d in base.iterdir()
-                  if d.is_dir() and ((d / "APPLIED.json").exists() or (d / "APPLY_FAILED.json").exists()))
+                  if d.is_dir() and any((d / m).exists() for m in LIVE_MARKERS))
 
 
 def live_cap_reason(run_id: str) -> str | None:
@@ -227,6 +232,7 @@ def _mark_partial(run_dir: Path, run_id: str, why: str) -> None:
     (run_dir / "APPLY_FAILED.json").write_text(
         json.dumps({"run_id": run_id, "why": why, "at": datetime.now(timezone.utc).isoformat()}, indent=2),
         encoding="utf-8")
+    (run_dir / "APPLYING.json").unlink(missing_ok=True)
 
 
 def _replan_within_approval(run_dir: Path, summary: dict, adopted: set | None = None) -> tuple[dict | None, str | None]:
@@ -331,9 +337,12 @@ def apply_plan(run_id: str) -> dict:
     if over:
         audit.record("apply_refused", run_id, reason="live run limit")
         return {"status": "refused", "reason": over}
+    (run_dir / "APPLYING.json").write_text(
+        json.dumps({"run_id": run_id, "at": datetime.now(timezone.utc).isoformat()}, indent=2), encoding="utf-8")
     try:
         result = run_tf(["apply", "-input=false", "-no-color", "tfplan"], run_dir, timeout=1800)
     except FileNotFoundError:
+        (run_dir / "APPLYING.json").unlink(missing_ok=True)
         return {"status": "error", "reason": "terraform binary not found on PATH"}
     except subprocess.TimeoutExpired:
         audit.record("apply_timeout", run_id)
@@ -398,6 +407,7 @@ def apply_plan(run_id: str) -> dict:
                             "can never be deleted). Design again so the names are unique, or import the resource.")
         return resp
     (run_dir / "APPLY_FAILED.json").unlink(missing_ok=True)
+    (run_dir / "APPLYING.json").unlink(missing_ok=True)
     (run_dir / "APPLIED.json").write_text(
         json.dumps({"run_id": run_id, "project": summary["project"],
                     "applied_at": datetime.now(timezone.utc).isoformat()}, indent=2), encoding="utf-8")

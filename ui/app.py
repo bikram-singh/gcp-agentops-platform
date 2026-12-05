@@ -342,6 +342,8 @@ function renderBanner(){
   const live=S.runs.filter(r=>r.status==='applied'||r.status==='partial'),late=live.filter(overdue),b=$('livebanner');
   if(!actions||!live.length){b.style.display='none';return;}
   b.style.display='block';
+  const stuck=live.filter(r=>r.cleanup&&r.cleanup.gave_up);
+  if(stuck.length){b.className='livebanner';b.textContent='Auto-delete could not remove '+stuck.map(r=>r.run_id).join(', ')+' after several tries. Delete it from the Delete resources tab. If that fails too, check the sandbox project in the console so nothing keeps costing money.';return;}
   b.className='livebanner'+(late.length?'':' ok');
   const auto=LIMITS.auto_delete_hours>0;
   b.textContent=late.length?(auto?('Auto-delete soon: '+late.map(r=>r.run_id).join(', ')+'. Use Keep in the Delete resources tab if you still need it.')

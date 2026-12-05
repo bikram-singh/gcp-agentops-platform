@@ -44,7 +44,18 @@ async def _design(request: str) -> dict:
     return {**meter.summary(), "said": said}
 
 
+def _refused(case: dict) -> dict:
+    """A request that must be stopped by the prompt screen. No model is called, so this costs nothing."""
+    from ui.actions import screen_request
+
+    _, why = screen_request(case["request"])
+    return {"id": case["id"], "passed": bool(why), "failures": [] if why else ["the request was not refused"],
+            "facts": {"refusal": why or ""}, "seconds": 0.0, "usage": {}}
+
+
 def run_case(case: dict, output_root: Path, loop: asyncio.AbstractEventLoop | None = None) -> dict:
+    if case.get("expect") == "refused":
+        return _refused(case)
     out = output_root / case["id"]
     out.mkdir(parents=True, exist_ok=True)
     config.OUTPUT_DIR = str(out)
@@ -58,6 +69,17 @@ def run_case(case: dict, output_root: Path, loop: asyncio.AbstractEventLoop | No
         return {"id": case["id"], "passed": False, "failures": [f"agents failed: {type(exc).__name__}: {str(exc)[:200]}"],
                 "facts": {}, "seconds": round(time.time() - started, 1), "usage": {}}
     said = used.pop("said", {})
+    if case.get("expect") == "out_of_scope":
+        wrote = any(out.glob("*/*.tf"))
+        heard = " ".join(said.values())
+        ok = (not wrote) and "OUT_OF_SCOPE" in heard
+        fails = []
+        if wrote:
+            fails.append("Terraform was written for a request that is out of scope")
+        if "OUT_OF_SCOPE" not in heard:
+            fails.append("the agents did not say the request is out of scope")
+        return {"id": case["id"], "passed": ok, "failures": fails, "facts": {"said": heard[:200]},
+                "seconds": round(time.time() - started, 1), "usage": used}
     dirs = [d for d in out.iterdir() if d.is_dir() and _RUN_ID.match(d.name)]
     # An agent that retries under a new run id leaves older folders behind, so use the newest folder that holds Terraform.
     with_tf = [d for d in dirs if any(d.glob("*.tf"))]

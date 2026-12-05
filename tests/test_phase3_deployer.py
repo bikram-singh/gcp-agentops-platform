@@ -393,3 +393,45 @@ def test_redis_is_allowed_and_must_be_destroyable():
     assert any("deletion_protection" in v for v in evaluate_plan(plan, 10, 275.0, "p"))
     plan["resource_changes"][0]["change"]["after"]["deletion_protection"] = False
     assert not any("deletion_protection" in v for v in evaluate_plan(plan, 10, 275.0, "p"))
+
+
+def test_apply_marks_the_run_live_before_terraform_starts_and_clears_it_after(run, monkeypatch):
+    d, calls = run
+    dep.plan_terraform("r1")
+    approval.write_approval(d)
+    seen = {}
+    original = dep.run_tf
+
+    def spy(args, cwd, timeout=900):
+        if args[0] == "apply":
+            seen["marker"] = (d / "APPLYING.json").exists()
+            seen["live"] = "r1" in dep.live_runs()
+        return original(args, cwd, timeout)
+    monkeypatch.setattr(dep, "run_tf", spy)
+    assert dep.apply_plan("r1")["status"] == "applied"
+    assert seen == {"marker": True, "live": True}
+    assert not (d / "APPLYING.json").exists() and (d / "APPLIED.json").exists()
+
+
+def test_a_restart_during_apply_leaves_a_run_the_platform_can_clean_up(run, monkeypatch):
+    """The server dies in the middle of terraform apply: no APPLIED or APPLY_FAILED file is ever written."""
+    from agents.deployer import reaper, teardown as td
+    from ui import actions
+
+    d, calls = run
+    dep.plan_terraform("r1")
+    approval.write_approval(d)
+
+    def die(args, cwd, timeout=900):
+        if args[0] == "apply":
+            raise KeyboardInterrupt  # stands in for the process being killed
+        return subprocess.CompletedProcess(args, 0, "ok", "")
+    monkeypatch.setattr(dep, "run_tf", die)
+    with pytest.raises(KeyboardInterrupt):
+        dep.apply_plan("r1")
+    assert (d / "APPLYING.json").exists() and not (d / "APPLIED.json").exists()
+    assert "r1" in dep.live_runs() and actions.run_status(d) == "partial"
+    assert reaper.live_since(d) is not None
+    monkeypatch.setattr(td, "run_tf", lambda *a, **k: subprocess.CompletedProcess(a, 0, "destroyed", ""))
+    assert td.destroy_run("r1")["status"] == "destroyed"
+    assert (d / "DESTROYED.json").exists() and "r1" not in dep.live_runs()

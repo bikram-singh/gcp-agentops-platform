@@ -86,7 +86,7 @@ def run_status(d: Path) -> str:
         return "destroyed"
     if (d / "APPLIED.json").exists():
         return "applied"
-    if (d / "APPLY_FAILED.json").exists():
+    if (d / "APPLY_FAILED.json").exists() or (d / "APPLYING.json").exists():
         return "partial"
     summary = load_summary(d)
     if summary is None:
@@ -109,7 +109,7 @@ def list_runs() -> list[dict]:
                 items = [{"type": c.get("type"), "name": c.get("name") or str(c.get("address", "")).split(".", 1)[-1]}
                          for c in (s.get("resources") or {}).get("changes", [])]
                 since = None
-                for marker, key in (("APPLIED.json", "applied_at"), ("APPLY_FAILED.json", "at")):
+                for marker, key in (("APPLIED.json", "applied_at"), ("APPLY_FAILED.json", "at"), ("APPLYING.json", "at")):
                     if (d / marker).exists() and not (d / "DESTROYED.json").exists():
                         try:
                             since = json.loads((d / marker).read_text(encoding="utf-8")).get(key)
@@ -130,7 +130,7 @@ def list_runs() -> list[dict]:
                 except ValueError:
                     observed = None
                 out.append({"run_id": d.name, "observed": observed, "approved_by": appr.get("approved_by"), "approved_at": appr.get("approved_at"), "live_since": since, "deadline": due.isoformat() if due else None, "usage": used,
-                            "extensions": reaper.extensions(d), "request": req.read_text(encoding="utf-8") if req.exists() else "",
+                            "extensions": reaper.extensions(d), "cleanup": reaper.reap_state(d) or None, "request": req.read_text(encoding="utf-8") if req.exists() else "",
                             "items": items, "status": run_status(d), "project": s.get("project"),
                             "last_job": {k: (_last_job(d) or {}).get(k) for k in ("kind", "state", "error", "finished")} if (d / "LAST_JOB.json").exists() else None,
                             "resources": (s.get("resources") or {}).get("total"), "by_type": (s.get("resources") or {}).get("by_type"),

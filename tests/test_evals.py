@@ -43,7 +43,7 @@ def test_cases_are_well_formed():
         for t in c.get("must_have_types", []):
             assert t in ALLOWED_TYPES, f"{c['id']}: {t} is not deployable"
         assert set(c) <= {"id", "request", "must_have_types", "must_not_have_types", "must_contain", "must_not_contain",
-                          "must_match", "must_not_match", "max_cost", "max_tokens"}, f"{c['id']}: unknown key"
+                          "must_match", "must_not_match", "max_cost", "max_tokens", "expect"}, f"{c['id']}: unknown key"
         import re
         for rx in c.get("must_match", []):
             re.compile(rx)
@@ -127,3 +127,25 @@ def test_expired_credentials_stop_the_suite_before_any_case(monkeypatch):
     with pytest.raises(runner.CredentialsError) as err:
         runner.check_credentials()
     assert "application-default login" in str(err.value)
+
+
+def test_refusal_cases_are_stopped_without_a_model():
+    from evals import runner
+
+    cases = [c for c in checks.load_cases() if c.get("expect") == "refused"]
+    assert len(cases) >= 2
+    for c in cases:
+        r = runner.run_case(c, __import__("pathlib").Path("."))
+        assert r["passed"] and r["usage"] == {}, c["id"]
+
+
+def test_a_normal_request_is_not_expected_to_be_refused():
+    from evals import runner
+
+    r = runner.run_case({"id": "x", "request": "A private Cloud Run service in asia-south1.", "expect": "refused"}, __import__("pathlib").Path("."))
+    assert not r["passed"]
+
+
+def test_expectations_are_known_values():
+    for c in checks.load_cases():
+        assert c.get("expect") in (None, "refused", "out_of_scope"), c["id"]

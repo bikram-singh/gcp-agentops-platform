@@ -1,5 +1,6 @@
 import json
 import threading
+from pathlib import Path
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -63,12 +64,32 @@ def test_keep_extends_until_the_limit(base):
     assert reaper.sweep(NOW, destroy=lambda r: pytest.fail("must not destroy")) == []
 
 
-def test_failed_destroy_is_retried_three_times_then_left_alone(base):
+def test_failed_destroy_is_retried_with_longer_waits_then_reported(base):
+    from datetime import timedelta
+
     live(base, "stuck", 200)
-    for _ in range(5):
-        reaper.sweep(NOW, destroy=lambda r: {"status": "error", "reason": "boom"})
+    now = NOW
+    for _ in range(12):
+        reaper.sweep(now, destroy=lambda r: {"status": "error", "reason": "boom"})
+        now = now + timedelta(minutes=45)  # longer than the longest wait, so every sweep is allowed to try
     events = [json.loads(x)["event"] for x in (base / "audit.jsonl").read_text().splitlines()]
-    assert events.count("auto_delete_failed") == 3
+    assert events.count("auto_delete_failed") == reaper.MAX_ATTEMPTS
+    assert events.count("auto_delete_gave_up") == 1
+    state = reaper.reap_state(base / "stuck")
+    assert state["gave_up"] is True and state["attempts"] == reaper.MAX_ATTEMPTS
+
+
+def test_a_failed_delete_waits_before_the_next_try(base):
+    from datetime import timedelta
+
+    live(base, "stuck", 200)
+    calls = []
+    fail = lambda r: calls.append(r) or {"status": "error", "reason": "boom"}  # noqa: E731
+    reaper.sweep(NOW, destroy=fail)
+    reaper.sweep(NOW + timedelta(minutes=1), destroy=fail)   # inside the 2 minute wait: skipped
+    assert len(calls) == 1
+    reaper.sweep(NOW + timedelta(minutes=3), destroy=fail)   # wait is over
+    assert len(calls) == 2
 
 
 def test_skips_when_a_person_job_is_running(base):
@@ -98,3 +119,13 @@ def test_endpoints_show_deadline_and_keep(monkeypatch, tmp_path):
     assert run["deadline"] and run["extensions"] == 0
     assert c.get("/api/mode").json()["auto_delete_hours"] == 1
     assert c.post("/api/actions/live/extend", headers=H).json()["extensions"] == 1
+
+
+def test_a_run_whose_cleanup_gave_up_is_reported_to_the_ui(base):
+    from ui import actions
+
+    live(base, "stuck", 200)
+    (base / "stuck" / "REAP.json").write_text(json.dumps({"attempts": reaper.MAX_ATTEMPTS, "gave_up": True, "reason": "boom"}))
+    row = next(r for r in actions.list_runs() if r["run_id"] == "stuck")
+    assert row["cleanup"]["gave_up"] is True
+    assert "Auto-delete could not remove" in (Path(actions.__file__).parent / "app.py").read_text(encoding="utf-8")
