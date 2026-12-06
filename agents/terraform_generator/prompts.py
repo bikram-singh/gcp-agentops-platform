@@ -309,8 +309,8 @@ Rules:
   "serviceAccount:service-${data.google_project.this.number}@cloudcomposer-accounts.iam.gserviceaccount.com" (depends_on the Composer API), a google_storage_bucket for DAGs
   (name with suffix, location = var.region, force_destroy = true, uniform_bucket_level_access = true, public_access_prevention = "enforced", storage_class STANDARD, no retention policy)
   with google_storage_bucket_iam_member grants of roles/storage.objectAdmin to the account, and a google_composer_environment (name = "composer-${random_id.suffix.hex}",
-  region = var.region, config { software_config { image_version = "composer-3-airflow-2.10.5" } node_config { service_account = the account email } environment_size = "ENVIRONMENT_SIZE_SMALL"
-  storage_config { bucket = the bucket name attribute } }, depends_on the role grants, the agent grant, the bucket grants and the Composer API). Use the plain google provider. Say in README.md that
+  region = var.region, config { software_config { image_version = "composer-3-airflow-2.10.5" } node_config { service_account = the account email } environment_size = "ENVIRONMENT_SIZE_SMALL" }
+  and, as a separate block of the resource itself, next to config and NOT inside it, storage_config { bucket = the bucket name attribute }, depends_on the role grants, the agent grant, the bucket grants and the Composer API). Use the plain google provider. Say in README.md that
   creation takes 20 to 35 minutes and costs about USD 4 to 6 an hour.
 - If write_terraform_files says the run_id was already deployed or is already used by another design, call it again with the
   new run_id it suggests and use that run_id everywhere after.

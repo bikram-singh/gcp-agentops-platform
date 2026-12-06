@@ -71,9 +71,9 @@ resource "google_composer_environment" "main" {
       service_account = google_service_account.comp.email
     }
     environment_size = "ENVIRONMENT_SIZE_SMALL"
-    storage_config {
-      bucket = google_storage_bucket.dags.name
-    }
+  }
+  storage_config {
+    bucket = google_storage_bucket.dags.name
   }
   depends_on = [google_project_service.composer, google_project_iam_member.worker, google_service_account_iam_member.agent,
                 google_storage_bucket_iam_member.dags_admin]

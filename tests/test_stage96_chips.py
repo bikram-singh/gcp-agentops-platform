@@ -149,3 +149,12 @@ def test_combined_cost_cap_blocks_a_run_that_would_exceed_one_lakh(tmp_path, mon
     assert "combined cap" in tools.live_cap_reason("b")      # 600 + 500 > 1000
     (tmp_path / "b" / "plan_summary.json").write_text(json.dumps({"cost": {"high": 300}}))
     assert tools.live_cap_reason("b") is None                 # 600 + 300 <= 1000
+
+
+def test_composer_storage_config_is_a_block_of_the_resource_not_of_config(tmp_path):
+    base = ('resource "google_storage_bucket" "b" {\n name = "b"\n}\n'
+            'resource "google_composer_environment" "c" {\n name = "c"\n region = "asia-south1"\n%s}\n')
+    top = base % ' config {\n  environment_size = "ENVIRONMENT_SIZE_SMALL"\n }\n storage_config {\n  bucket = google_storage_bucket.b.name\n }\n'
+    nested = base % ' config {\n  environment_size = "ENVIRONMENT_SIZE_SMALL"\n  storage_config {\n   bucket = google_storage_bucket.b.name\n  }\n }\n'
+    assert "COMPOSER-BUCKET" not in _fails(tmp_path, top)
+    assert "COMPOSER-BUCKET" in _fails(tmp_path, nested)

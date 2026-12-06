@@ -1080,10 +1080,11 @@ def rule_composer(resources):
         if not re.match(r"^composer-3-airflow-\d+(\.\d+){0,2}(-build\.\d+)?$", img):
             out.append(Finding("COMPOSER-IMAGE", "FAIL", r.addr, "image_version is not a Composer 3 image (Composer 1 and 2 cost more and clean up less).",
                                'Set image_version = "composer-3-airflow-2.10.5".'))
-        sc = _first(cfg, "storage_config")
+        sc = _first(r.body, "storage_config")  # a block of the resource itself, next to config (not inside it)
         if not _REF.search(str(attr(sc, "bucket", ""))):
             out.append(Finding("COMPOSER-BUCKET", "FAIL", r.addr, "No storage_config bucket of this design, so Composer creates a DAG bucket that stays behind on delete.",
-                               "Create a google_storage_bucket (force_destroy = true, STANDARD, same region) and set config { storage_config { bucket = google_storage_bucket.<name>.name } }."))
+                               "Create a google_storage_bucket (force_destroy = true, STANDARD, same region) and add storage_config { bucket = google_storage_bucket.<name>.name } "
+                               "directly inside the google_composer_environment resource, next to the config block, not inside config."))
         node = _first(cfg, "node_config")
         if not attr(node, "service_account"):
             out.append(Finding("COMPOSER-SA", "FAIL", r.addr, "No environment service account.", "Create a service account and set node_config { service_account = ... } with roles/composer.worker."))
