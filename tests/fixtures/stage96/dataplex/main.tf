@@ -60,7 +60,7 @@ resource "google_dataplex_asset" "files" {
     enabled = false
   }
   resource_spec {
-    name = "projects/_/buckets/${google_storage_bucket.lake_data.name}"
+    name = "projects/${var.project_id}/buckets/${google_storage_bucket.lake_data.name}"
     type = "STORAGE_BUCKET"
   }
   depends_on = [google_storage_bucket.lake_data]

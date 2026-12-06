@@ -1021,7 +1021,10 @@ def rule_dataplex(resources):
         spec = _first(r.body, "resource_spec")
         if not _REF.search(str(attr(spec, "name", ""))):
             out.append(Finding("DATAPLEX-ASSET-REF", "FAIL", r.addr, "The asset names its bucket by a typed string, so it can be created before the bucket.",
-                               'Set resource_spec { name = "projects/_/buckets/${google_storage_bucket.<name>.name}" type = "STORAGE_BUCKET" }.'))
+                               'Set resource_spec { name = "projects/${var.project_id}/buckets/${google_storage_bucket.<name>.name}" type = "STORAGE_BUCKET" }.'))
+        elif "projects/_/" in str(attr(spec, "name", "")) or "var.project_id" not in str(attr(spec, "name", "")):
+            out.append(Finding("DATAPLEX-ASSET-NAME", "FAIL", r.addr, "The asset bucket name does not start with the real project id; Dataplex rejects projects/_/buckets/...",
+                               'Set resource_spec { name = "projects/${var.project_id}/buckets/${google_storage_bucket.<name>.name}" type = "STORAGE_BUCKET" }.'))
     for r in _of(resources, "google_dataplex_zone"):
         if not _REF.search(str(attr(r.body, "lake", ""))):
             out.append(Finding("DATAPLEX-LAKE-REF", "FAIL", r.addr, "The zone names its lake by a typed string.", "Set lake = google_dataplex_lake.<name>.name."))

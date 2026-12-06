@@ -310,7 +310,7 @@ Rules:
   a google_dataplex_lake (name with suffix, location = var.region, project = var.project_id, labels, depends_on the dataplex API), a google_dataplex_zone (name with suffix,
   location = var.region, lake = the lake name attribute, type = "RAW", discovery_spec { enabled = false }, resource_spec { location_type = "SINGLE_REGION" }) and a
   google_dataplex_asset (name with suffix, location = var.region, lake = the lake name, dataplex_zone = the zone name, discovery_spec { enabled = false },
-  resource_spec { name = "projects/_/buckets/${bucket name attribute}" type = "STORAGE_BUCKET" }, depends_on the bucket).
+  resource_spec { name = "projects/${var.project_id}/buckets/${bucket name attribute}" type = "STORAGE_BUCKET" } (the real project id, NEVER an underscore in place of the project: the API rejects "projects/_/buckets/..."), depends_on the bucket).
 - Analytics Hub: enable analyticshub and bigquery. A google_bigquery_dataset (location = var.region, dataset_id with underscores and the random suffix,
   delete_contents_on_destroy = true) with a google_bigquery_table (deletion_protection = false, small schema), a google_bigquery_analytics_hub_data_exchange (location = var.region,
   data_exchange_id = "sales_exchange_${random_id.suffix.hex}" (letters, digits and underscores only, never hyphens), display_name, description, depends_on the API) and a

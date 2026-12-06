@@ -198,3 +198,11 @@ def test_drift_digest_shows_what_forces_a_replacement():
             "      ~ name = \"a\"\n" + "        unchanged = 1\n" * 400 + "      ~ machine_type = \"e2-standard-2\" -> \"x\" # forces replacement\n    }\n\nPlan: 1 to add, 0 to change, 1 to destroy.\n")
     out = drift_digest(plan)
     assert "must be replaced" in out and "forces replacement" in out and "Plan: 1 to add" in out and "unchanged = 1" not in out
+
+
+def test_dataplex_asset_needs_the_real_project_id(tmp_path):
+    from agents.security_reviewer.rules import review_directory
+    hcl = ('resource "google_storage_bucket" "b" {\n name = "x"\n}\n'
+           'resource "google_dataplex_asset" "a" {\n resource_spec {\n  name = "projects/_/buckets/${google_storage_bucket.b.name}"\n  type = "STORAGE_BUCKET"\n }\n}\n')
+    (tmp_path / "main.tf").write_text(hcl)
+    assert "DATAPLEX-ASSET-NAME" in {f["rule"] for f in review_directory(tmp_path)["findings"] if f["severity"] == "FAIL"}
