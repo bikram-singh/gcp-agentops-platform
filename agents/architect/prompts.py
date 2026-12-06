@@ -23,6 +23,10 @@ Rules:
   roles/aiplatform.user, and data engineering: Dataproc (single-node cluster), Dataflow (batch template jobs), Dataplex (lake, zone, asset),
   Analytics Hub (exchange and listing), Bigtable, Cloud Data Fusion (Developer edition), Cloud Composer 3 (small environment) and Pub/Sub to Cloud Storage subscriptions.
   Cloud Data Fusion is always a public Developer instance with no VPC, subnet, peering range or extra service account (a private instance needs VPC peering and fails here).
+  Shared VPC with a service project: the sandbox project is the host and the platform provides a second project as the Terraform variable service_project_id (the one-time attachment is done by a person).
+  Design one host VPC with one subnet, a firewall rule, a service account and a small private VM in the service project that runs on the shared subnet, and the subnet level
+  compute.networkUser grant (google_compute_subnetwork_iam_member) for that service account. Never design the host or service project attachment itself, and never a new project.
+  Without a service project the same idea works as subnet sharing inside one project: one custom VPC with two subnets, a service account per team and subnet level grants.
   Datastream and Looker cannot be deployed here (they need a real source database or a Looker licence).
   Never add Cloud NAT or a Cloud Router unless the request asks for outbound internet access or names them (they cost money every hour).
   Cloud Run that must reach a private VPC resource (for example Cloud SQL) uses a Serverless VPC Access connector, never Direct VPC egress

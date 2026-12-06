@@ -7,7 +7,7 @@ from pathlib import Path
 
 from agents.common import audit, config
 
-from .tools import PLATFORM_PROJECT, platform_project, run_tf, sandbox_project
+from .tools import PLATFORM_PROJECT, platform_project, project_args, run_tf, sandbox_project
 
 
 # Resources whose provider default is "protected": a destroy fails until the flag is false.
@@ -48,12 +48,12 @@ def destroy_run(run_id: str) -> dict:
     marker = next((m for m in ("APPLIED.json", "APPLY_FAILED.json", "APPLYING.json") if (run_dir / m).exists()), None)
     if marker is None:
         return {"status": "refused", "reason": f"Nothing to destroy: '{run_id}' was never applied."}
-    result = run_tf(["destroy", "-auto-approve", "-input=false", "-no-color", "-var", f"project_id={project}"], run_dir, timeout=3600)
+    result = run_tf(["destroy", "-auto-approve", "-input=false", "-no-color", *project_args(run_dir, project)], run_dir, timeout=3600)
     output = (result.stdout + result.stderr)[-3000:]
     if result.returncode != 0 and "deletion_protection" in output.lower().replace(" ", "_") and drop_protection(run_dir):
         # A protected resource blocked the destroy: switch the protection off, apply only that change, then destroy again.
         # The apply is limited to the protected resources still in the state, so nothing already destroyed is created again.
-        base = ["-auto-approve", "-input=false", "-no-color", "-var", f"project_id={project}"]
+        base = ["-auto-approve", "-input=false", "-no-color", *project_args(run_dir, project)]
         listing = run_tf(["state", "list"], run_dir, timeout=300)
         present = listing.stdout.splitlines() if listing.returncode == 0 else []
         targets = [f"-target={a}" for a in protected_addresses(run_dir) if any(x == a or x.startswith(a + "[") for x in present)]
@@ -73,7 +73,7 @@ def destroy_run(run_id: str) -> dict:
             rm = run_tf(["state", "rm", *jobs], run_dir, timeout=300)
             audit.record("state_removed_dataflow_job", run_id, jobs=jobs, ok=rm.returncode == 0)
             if rm.returncode == 0:
-                result = run_tf(["destroy", "-auto-approve", "-input=false", "-no-color", "-var", f"project_id={project}"], run_dir, timeout=3600)
+                result = run_tf(["destroy", "-auto-approve", "-input=false", "-no-color", *project_args(run_dir, project)], run_dir, timeout=3600)
                 output = (result.stdout + result.stderr)[-3000:]
     if result.returncode != 0:
         audit.record("destroy_failed", run_id, project=project)

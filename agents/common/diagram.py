@@ -51,7 +51,7 @@ _LAYER = {
     "network": ("google_compute_network", "google_compute_subnetwork", "google_compute_router", "google_compute_router_nat", "google_compute_firewall",
                 "google_compute_address", "google_compute_global_address", "google_vpc_access_connector", "google_service_networking_connection",
                 "google_compute_ha_vpn_gateway", "google_compute_external_vpn_gateway", "google_compute_vpn_tunnel",
-                "google_compute_network_peering", "google_network_connectivity_hub", "google_network_connectivity_spoke", "google_compute_network_firewall_policy"),
+                "google_compute_network_peering", "google_compute_subnetwork_iam_member", "google_network_connectivity_hub", "google_network_connectivity_spoke", "google_compute_network_firewall_policy"),
     "identity": ("google_service_account", "google_secret_manager_secret", "google_kms_key_ring", "google_kms_crypto_key",
                  "google_iam_workload_identity_pool"),
     "ops": ("google_logging_project_sink", "google_logging_metric", "google_monitoring_notification_channel",
@@ -64,7 +64,7 @@ ICONS = {
     "google_compute_instance": "Compute-Engine", "google_compute_instance_template": "Compute-Engine",
     "google_compute_instance_group_manager": "Compute-Engine", "google_compute_region_instance_group_manager": "Compute-Engine",
     "google_compute_autoscaler": "Compute-Engine", "google_compute_network": "Virtual-Private-Cloud",
-    "google_compute_subnetwork": "Virtual-Private-Cloud", "google_compute_router": "Cloud-Router",
+    "google_compute_subnetwork": "Virtual-Private-Cloud", "google_compute_subnetwork_iam_member": "Virtual-Private-Cloud", "google_compute_router": "Cloud-Router",
     "google_compute_router_nat": "Cloud-NAT", "google_compute_firewall": "Cloud-Firewall-Rules",
     "google_container_cluster": "Google-Kubernetes-Engine", "google_container_node_pool": "Google-Kubernetes-Engine",
     "google_cloud_run_v2_service": "Cloud-Run", "google_cloud_run_v2_job": "Cloud-Run",
@@ -111,7 +111,7 @@ _REF = re.compile(r"\b(google_[a-z0-9_]+)\.([A-Za-z0-9_]+)")
 
 
 _FRIENDLY = {
-    "google_compute_instance": "VM instance", "google_compute_network": "VPC network", "google_compute_subnetwork": "Subnet",
+    "google_compute_instance": "VM instance", "google_compute_network": "VPC network", "google_compute_subnetwork": "Subnet", "google_compute_subnetwork_iam_member": "Subnet access grant",
     "google_compute_router": "Cloud Router", "google_compute_router_nat": "Cloud NAT", "google_compute_firewall": "Firewall rule",
     "google_container_cluster": "GKE cluster", "google_container_node_pool": "GKE node pool",
     "google_cloud_run_v2_service": "Cloud Run service", "google_cloud_run_v2_job": "Cloud Run job",

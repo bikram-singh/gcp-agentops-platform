@@ -872,7 +872,7 @@ def rule_firestore(resources):
 
 
 _IAM_TARGETS = ("topic", "subscription", "bucket", "dataset_id", "secret_id", "repository", "service_account_id", "name",
-                "database", "instance", "cloud_function", "service")
+                "database", "instance", "cloud_function", "service", "subnetwork")
 _OWN_NAMES = ("name", "bucket", "account_id", "dataset_id", "secret_id", "repository_id", "topic_id", "subscription_id")
 _REF = re.compile(r"google_[a-z0-9_]+\.[a-z0-9_]+")
 
@@ -1108,6 +1108,53 @@ def rule_composer(resources):
     return out
 
 
+def rule_subnet_iam(resources):
+    """Subnet sharing (the Shared VPC pattern inside one project): each grant names its subnet and its service account by reference."""
+    out = []
+    for r in _of(resources, "google_compute_subnetwork_iam_member"):
+        if not re.search(r"google_compute_subnetwork\.[a-z0-9_]+", str(attr(r.body, "subnetwork", ""))):
+            out.append(Finding("SUBNET-IAM-REF", "FAIL", r.addr, "The grant names its subnet by a typed string, so it can run before the subnet exists.",
+                               "Set subnetwork = google_compute_subnetwork.<name>.name (and region = var.region, project = var.project_id)."))
+        if not re.search(r"google_service_account\.[a-z0-9_]+", str(attr(r.body, "member", ""))):
+            out.append(Finding("SUBNET-IAM-MEMBER", "FAIL", r.addr, "The member is not a service account created in this design.",
+                               'Set member = "serviceAccount:${google_service_account.<name>.email}".'))
+        if not attr(r.body, "region"):
+            out.append(Finding("SUBNET-IAM-REGION", "FAIL", r.addr, "No region is set, so Terraform cannot find the subnet.", "Set region = var.region."))
+    return out
+
+
+def rule_shared_vpc(resources):
+    """A VM in the Shared VPC service project runs on a subnet of the host (sandbox) project. The subnet must be named by reference,
+    the VM's own service account must hold the subnet grant, and the VM must wait for that grant."""
+    out = []
+    grants = _of(resources, "google_compute_subnetwork_iam_member")
+    for r in _of(resources, "google_compute_instance"):
+        if "service_project_id" not in str(attr(r.body, "project", "")):
+            continue
+        nis = blocks(r.body, "network_interface")
+        subnet_ref = re.search(r"google_compute_subnetwork\.([a-z0-9_]+)", " ".join(str(attr(n, "subnetwork", "")) for n in nis))
+        if not subnet_ref:
+            out.append(Finding("SVPC-SUBNET", "FAIL", r.addr, "The VM in the service project does not name a subnet of the host network by reference.",
+                               "Set network_interface { subnetwork = google_compute_subnetwork.<name>.self_link } (never network = and never a typed name)."))
+            continue
+        sa_ref = re.search(r"google_service_account\.([a-z0-9_]+)", " ".join(str(attr(sa, "email", "")) for sa in blocks(r.body, "service_account")))
+        match = [g for g in grants if subnet_ref.group(1) in str(attr(g.body, "subnetwork", ""))
+                 and sa_ref and sa_ref.group(1) in str(attr(g.body, "member", ""))]
+        if not match:
+            out.append(Finding("SVPC-GRANT", "FAIL", r.addr, "The VM's service account has no roles/compute.networkUser on the shared subnet.",
+                               "Add google_compute_subnetwork_iam_member (project = var.project_id, region = var.region, subnetwork = the subnet name, "
+                               "role = roles/compute.networkUser, member = the VM service account email)."))
+        elif "google_compute_subnetwork_iam_member" not in json.dumps(r.body.get("depends_on", ""), default=str):
+            out.append(Finding("SVPC-GRANT-ORDER", "FAIL", r.addr, "The VM does not wait for the subnet grant, so it can be created before it may use the subnet.",
+                               "Add the google_compute_subnetwork_iam_member to the VM's depends_on."))
+    for r in resources:
+        if "service_project_id" in str(attr(r.body, "project", "")) and r.type not in (
+                "google_compute_instance", "google_service_account", "google_project_service", "google_project_iam_member", "google_compute_disk"):
+            out.append(Finding("SVPC-PROJECT", "FAIL", r.addr, f"{r.type} cannot be created in the service project.",
+                               "Only VMs, disks, service accounts, IAM roles and APIs go in the service project; everything else goes in var.project_id."))
+    return out
+
+
 RULES: list[Rule] = [rule_gcp_only, rule_sql_private, rule_sql_peering, rule_open_cidr, rule_public_iam, rule_primitive_roles,
                      rule_sa_key, rule_bucket, rule_hardcoded_secret, rule_run_ingress, rule_cmek, rule_labels,
                      rule_hardcoded_project, rule_gke, rule_vm, rule_redis, rule_external_address, rule_dns_private,
@@ -1116,7 +1163,7 @@ RULES: list[Rule] = [rule_gcp_only, rule_sql_private, rule_sql_peering, rule_ope
                      rule_ncc, rule_bq_subscription, rule_gke_pool, rule_name_limits, rule_api_order, rule_workflow,
                      rule_type_allowlist, rule_wif, rule_psc, rule_firewall_policy_order, rule_instance_schedule,
                      rule_snapshot_policy, rule_pubsub_schema, rule_audit_logging, rule_dns_peering,
-                     rule_gcs_subscription, rule_dataproc, rule_dataflow, rule_dataplex, rule_analytics_hub, rule_bigtable, rule_data_fusion, rule_composer]
+                     rule_gcs_subscription, rule_dataproc, rule_dataflow, rule_dataplex, rule_analytics_hub, rule_bigtable, rule_data_fusion, rule_composer, rule_subnet_iam, rule_shared_vpc]
 
 
 def quick_findings(directory: Path) -> list[dict]:

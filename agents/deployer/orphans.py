@@ -20,7 +20,7 @@ from pathlib import Path
 from agents.common import audit, config
 
 from .labels import LABEL_KEY
-from .tools import live_runs, sandbox_project
+from .tools import live_runs, sandbox_project, service_project
 
 URL = "https://cloudasset.googleapis.com/v1/projects/{p}:searchAllResources"
 GRACE = timedelta(minutes=20)
@@ -92,7 +92,16 @@ def scan(find=find_orphans) -> dict:
     if not project:
         res = {"status": "unavailable", "reason": "no sandbox project is set", "orphans": [], "checked": 0}
     else:
-        res = find(project, set(live_runs()))
+        live = set(live_runs())
+        res = find(project, live)
+        sp = service_project()
+        if sp and res.get("status") == "ok":  # the Shared VPC service project is scanned too
+            more = find(sp, live)
+            if more.get("status") == "ok":
+                res["orphans"] = res["orphans"] + more["orphans"]
+                res["checked"] = res.get("checked", 0) + more.get("checked", 0)
+            else:
+                res = {"status": "unavailable", "reason": "service project: " + str(more.get("reason")), "orphans": res["orphans"], "checked": res.get("checked", 0)}
     res["checked_at"] = datetime.now(timezone.utc).isoformat()
     try:
         _file().parent.mkdir(parents=True, exist_ok=True)

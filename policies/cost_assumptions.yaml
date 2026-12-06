@@ -5,6 +5,7 @@ disclaimer: Indicative monthly USD ranges based on assumptions in policies/cost_
 free_types:
   - google_compute_network
   - google_compute_subnetwork
+  - google_compute_subnetwork_iam_member
   - google_service_account
   - google_project_service
   - google_project_iam_member

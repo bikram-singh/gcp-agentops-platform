@@ -190,3 +190,11 @@ def test_every_chip_is_in_exactly_one_group():
     members = [g for g in grouped if g not in names]
     assert len(names) == 5
     assert sorted(members) == sorted(labels), set(members) ^ set(labels)
+
+
+def test_drift_digest_shows_what_forces_a_replacement():
+    from agents.observer.tools import drift_digest
+    plan = ("Terraform will perform the following actions:\n\n  # google_dataproc_cluster.c must be replaced\n-/+ resource \"google_dataproc_cluster\" \"c\" {\n"
+            "      ~ name = \"a\"\n" + "        unchanged = 1\n" * 400 + "      ~ machine_type = \"e2-standard-2\" -> \"x\" # forces replacement\n    }\n\nPlan: 1 to add, 0 to change, 1 to destroy.\n")
+    out = drift_digest(plan)
+    assert "must be replaced" in out and "forces replacement" in out and "Plan: 1 to add" in out and "unchanged = 1" not in out

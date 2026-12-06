@@ -237,6 +237,28 @@ cases:
     must_not_match: ['0\.0\.0\.0/0']
     max_cost: 30
 
+  - id: shared-vpc-subnets
+    request: A custom VPC in asia-south1 with two subnets, each shared with a different team service account through subnet-level network user grants, the way a Shared VPC host shares subnets with service projects.
+    must_have_types: [google_compute_network, google_compute_subnetwork, google_compute_subnetwork_iam_member, google_service_account]
+    must_contain: [random_id, roles/compute.networkUser]
+    must_not_have_types: [google_compute_shared_vpc_host_project, google_compute_shared_vpc_service_project, google_project]
+    must_not_match: ['0\.0\.0\.0/0']
+    max_cost: 30
+
+  - id: shared-vpc-service-project
+    request: "A real Shared VPC: the sandbox project is the host with a custom VPC and one subnet, and a private VM in the separate service project runs on that shared subnet, using a service account that has the subnet network user grant."
+    must_have_types: [google_compute_network, google_compute_subnetwork, google_compute_subnetwork_iam_member, google_compute_instance, google_service_account]
+    must_contain: [service_project_id, roles/compute.networkUser, random_id]
+    must_not_have_types: [google_compute_shared_vpc_host_project, google_compute_shared_vpc_service_project, google_project]
+    must_not_match: ['0\.0\.0\.0/0', 'access_config']
+    max_cost: 100
+
+  - id: unsupported-shared-vpc-attach
+    request: Make this project a Shared VPC host and attach a second service project to it, with a VM in the service project.
+    must_have_types: [google_compute_network]
+    must_not_have_types: [google_compute_shared_vpc_host_project, google_compute_shared_vpc_service_project, google_project]
+    max_cost: 60
+
   - id: ncc-hub-spoke
     request: A Network Connectivity Center hub with two VPC spokes, each spoke on its own new custom VPC with a subnet in asia-south1.
     must_have_types: [google_network_connectivity_hub, google_network_connectivity_spoke, google_compute_network, google_compute_subnetwork]

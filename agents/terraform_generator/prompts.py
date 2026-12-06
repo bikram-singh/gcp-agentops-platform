@@ -164,6 +164,24 @@ Rules:
   (for example 10.10.0.0/24 and 10.20.0.0/24), and two google_compute_network_peering resources, one in each direction (network = this VPC's
   self_link, peer_network = the other VPC's self_link). The second peering must depends_on the first, because Google rejects two peering changes on the
   same VPC at the same time. Add a google_compute_firewall in each VPC that allows icmp and tcp 22 only from the other VPC's subnet range. Enable compute.
+- Shared VPC pattern (subnet sharing): this platform has one sandbox project, so a real host and service project pair cannot be created and no Shared VPC host or service project
+  attachment resource and no project resource is ever written (they need organization level roles). Build the part that works in one project:
+  enable compute and iam, one custom "host" VPC (auto_create_subnetworks = false), two subnets in var.region with different non-overlapping ranges (for example 10.40.0.0/24 and
+  10.50.0.0/24, private_ip_google_access = true), two google_service_account (one per team, account_id with suffix, depends_on the iam API), and one
+  google_compute_subnetwork_iam_member per subnet (project = var.project_id, region = var.region, subnetwork = google_compute_subnetwork.<name>.name,
+  role = "roles/compute.networkUser", member = "serviceAccount:${google_service_account.<team>.email}"), so team A can use only subnet A and team B only subnet B.
+  Add one google_compute_firewall that allows icmp INGRESS only from the two subnet ranges. Say in README.md that a real Shared VPC also needs an organization,
+  a host project, a service project and the Shared VPC Admin role, and that this design shows the subnet level sharing that Shared VPC uses.
+- Shared VPC with a service project (host and service project): the sandbox project is the HOST and a second project, given by the Terraform variable service_project_id, is the SERVICE project.
+  A person attached them once, so never write a Shared VPC host or service project attachment resource and never create a project. Declare variable "service_project_id" { type = string } with NO default,
+  next to project_id. Enable compute and iam in BOTH projects (google_project_service with project = var.project_id and again with project = var.service_project_id, disable_on_destroy = false).
+  In the host project: one custom VPC (auto_create_subnetworks = false), one subnet in var.region (for example 10.60.0.0/24, private_ip_google_access = true) and one google_compute_firewall
+  that allows icmp and tcp 22 INGRESS only from the subnet range and 35.235.240.0/20 (IAP). In the service project: a google_service_account (project = var.service_project_id, account_id with suffix,
+  depends_on the service project iam API). Back in the host project: google_compute_subnetwork_iam_member (project = var.project_id, region = var.region, subnetwork = the subnet name attribute,
+  role = "roles/compute.networkUser", member = "serviceAccount:${that account email}"). Then ONE google_compute_instance with project = var.service_project_id, zone = "${var.region}-a",
+  machine_type = "e2-micro", a boot disk with image "debian-cloud/debian-12", network_interface { subnetwork = the host subnet self_link } (no network = and no access_config, so no external IP),
+  service_account { email = the account email scopes = ["cloud-platform"] }, shielded_instance_config { enable_secure_boot = true }, labels = { app = "agentops" },
+  depends_on the subnet grant, the service project compute API and the firewall. Say in README.md that the one-time Shared VPC setup (see docs/shared-vpc-setup.md) must already be done.
 - Network Connectivity Center hub and spokes: enable networkconnectivity.googleapis.com and compute.googleapis.com, two custom VPCs
   (auto_create_subnetworks = false) each with a subnet with different non-overlapping ranges, a google_network_connectivity_hub (name, description),
   and one google_network_connectivity_spoke per VPC (name, location = "global", hub = the hub id, linked_vpc_network { uri = the VPC self_link }).

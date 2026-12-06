@@ -98,7 +98,7 @@ def _plan_from(directory, project="sandbox-x"):
             after["project"] = project
         if r.type == "google_project_service":
             after["service"] = str(r.body["service"]).strip('"')
-        if r.type == "google_project_iam_member":
+        if r.type in ("google_project_iam_member", "google_compute_subnetwork_iam_member"):
             after["role"] = str(r.body["role"]).strip('"')
             after["member"] = "serviceAccount:x@y.iam.gserviceaccount.com"
         changes.append({"address": f"{r.type}.{r.name}", "type": r.type, "mode": "managed",

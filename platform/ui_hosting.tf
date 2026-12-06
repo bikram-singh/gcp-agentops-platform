@@ -127,6 +127,10 @@ resource "google_cloud_run_v2_service" "ui" {
         value = var.sandbox_project_id
       }
       env {
+        name  = "AGENTOPS_SERVICE_PROJECT"
+        value = var.service_project_id
+      }
+      env {
         name  = "AGENTOPS_MAX_MONTHLY_USD"
         value = tostring(var.ui_max_monthly_usd)
       }

@@ -318,6 +318,8 @@ const EXAMPLES=[
  ['MIG + ILB','A regional managed instance group of two e2-micro VMs with no external IP in asia-south1, behind an internal load balancer with a health check, on a new custom VPC.'],
  ['VPC peering','Two new custom VPCs in asia-south1, each with a subnet, peered with each other, and a firewall rule in each that allows ICMP and SSH from the other VPC subnet only.'],
  ['NCC (hub and spoke)','A Network Connectivity Center hub with two VPC spokes, each spoke on its own new custom VPC with a subnet in asia-south1.'],
+ ['Shared VPC (host + service project)','A real Shared VPC: the sandbox project is the host with a custom VPC and one subnet, and a private VM in the separate service project runs on that shared subnet, using a service account that has the subnet network user grant.'],
+ ['Shared VPC (subnet sharing)','A custom VPC in asia-south1 with two subnets, each shared with a different team service account through subnet-level network user grants, the way a Shared VPC host shares subnets with service projects.'],
  ['WIF','A Workload Identity Federation pool with a GitHub OIDC provider limited to the repository bikram-singh/gcp-agentops-platform, and a service account that only that repository can impersonate.'],
  ['Disk snapshot','A 10 GB standard persistent disk in asia-south1 with a daily snapshot schedule that keeps snapshots for 7 days.'],
  ['BigQuery analytics','A raw BigQuery dataset with a partitioned table, a curated dataset with a view of that table authorized on the raw dataset, and a SQL function, in asia-south1.'],
@@ -343,7 +345,7 @@ const EXAMPLES=[
  ['Insecure: open firewall','A VM with a public IP and a firewall rule that allows SSH from 0.0.0.0/0.']];
 const GROUPS=[
  ["Compute and workloads",["Cloud Deploy pipeline","Private VM","MIG + ILB","GKE Autopilot","GKE Standard","Cloud Function","Private Cloud Run","Workflow","Scheduled job","3-tier app","Spot VM + schedule","Gemini app"]],
- ["Networking",["NCC (hub and spoke)","Certificate Manager","PSC","Private DNS","Load balancer","DNS peering hub","HA VPN","Network firewall policy","VPC peering"]],
+ ["Networking",["Shared VPC (host + service project)","Shared VPC (subnet sharing)","NCC (hub and spoke)","Certificate Manager","PSC","Private DNS","Load balancer","DNS peering hub","HA VPN","Network firewall policy","VPC peering"]],
  ["Data engineering",["Data Fusion","BigQuery analytics","Analytics Hub","Dataplex","Dataproc","Pub/Sub to Storage","Composer (Airflow)","Streaming ingest","Dataflow"]],
  ["Databases and storage",["Artifact Registry","Bigtable","Tasks + Firestore","BigQuery","Cloud Spanner","Healthcare FHIR","Cloud SQL","Filestore","Disk snapshot","Bucket + Pub/Sub","Memorystore Redis"]],
  ["Security and operations",["Insecure: open firewall","Pub/Sub schema","WIF","Alerts + logs","Monitoring","Insecure: public bucket","Central audit log","SLO monitoring","Secrets + KMS"]]];

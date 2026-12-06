@@ -34,6 +34,58 @@ def sandbox_project() -> str:
     return os.getenv("AGENTOPS_SANDBOX_PROJECT", "gcp-agentops-sandbox").strip()
 
 
+def service_project() -> str:
+    """Optional second sandbox project for the Shared VPC chip (the service project). Empty means the feature is off."""
+    return os.getenv("AGENTOPS_SERVICE_PROJECT", "").strip()
+
+
+def uses_service_project(run_dir: Path) -> bool:
+    """True when the run's Terraform declares the variable service_project_id (a Shared VPC design)."""
+    return any(re.search(r'variable\s+"service_project_id"', tf.read_text(encoding="utf-8", errors="ignore"))
+               for tf in Path(run_dir).glob("*.tf"))
+
+
+def project_args(run_dir: Path, project: str) -> list[str]:
+    """The -var arguments of every Terraform command. service_project_id is passed only to designs that declare it,
+    because Terraform refuses a -var for a variable that does not exist."""
+    args = ["-var", f"project_id={project}"]
+    sp = service_project()
+    if sp and uses_service_project(run_dir):
+        args += ["-var", f"service_project_id={sp}"]
+    return args
+
+
+def shared_vpc_problem(host: str, service: str, session=None) -> str | None:
+    """Why Shared VPC is not ready between the two projects, or None when it is (or when that cannot be told)."""
+    try:
+        session = session or _gcp_session()
+        base = f"https://compute.googleapis.com/compute/v1/projects/{host}"
+        proj = session.get(base, timeout=20)
+        if proj.status_code != 200:
+            return None
+        if proj.json().get("xpnProjectStatus") != "HOST":
+            return (f"Shared VPC is not enabled: {host} is not a Shared VPC host project yet. A person with the Shared VPC Admin role "
+                    f"must enable it once (see docs/shared-vpc-setup.md).")
+        res = session.get(base + "/getXpnResources", timeout=20)
+        if res.status_code != 200:
+            return None
+        ids = {r.get("id") for r in res.json().get("resources", [])}
+        if service not in ids:
+            return (f"Shared VPC is not attached: {service} is not a service project of {host} yet. A person with the Shared VPC Admin "
+                    f"role must attach it once (see docs/shared-vpc-setup.md).")
+    except Exception:  # noqa: BLE001 - a lookup that fails must never block a plan by itself
+        return None
+    return None
+
+
+def _gcp_session():
+    import google.auth
+    from google.auth.transport.requests import AuthorizedSession
+
+    creds, _ = google.auth.default(scopes=["https://www.googleapis.com/auth/cloud-platform"])
+    return AuthorizedSession(creds)
+
+
 def max_monthly_usd() -> float:
     """The monthly cost cap in USD, which is what the cost estimates are in.
 
@@ -216,13 +268,24 @@ def plan_terraform(run_id: str) -> dict:
     if "error" in cost:
         return {"status": "error", "reason": cost["error"]}
 
+    if uses_service_project(run_dir):
+        sp = service_project()
+        if not sp:
+            return {"status": "blocked", "violations": ["Shared VPC needs a service project: set AGENTOPS_SERVICE_PROJECT "
+                                                          "(Terraform variable service_project_id) as described in docs/shared-vpc-setup.md."]}
+        if sp in (project, platform_project(), PLATFORM_PROJECT):
+            return {"status": "blocked", "violations": ["The service project must be a different project from the sandbox and the platform project."]}
+        problem = shared_vpc_problem(project, sp)
+        if problem:
+            audit.record("plan_blocked", run_id, project=project, reason="shared vpc not ready")
+            return {"status": "blocked", "violations": [problem]}
     hosting.write_backend(run_dir, run_id)
     write_labels(run_dir, run_id)
     try:
         init = run_tf(["init", "-input=false", "-no-color"], run_dir)
         if init.returncode != 0:
             return {"status": "error", "step": "init", "output": _tail(init)}
-        plan = run_tf(["plan", "-input=false", "-no-color", "-out=tfplan", "-var", f"project_id={project}"], run_dir)
+        plan = run_tf(["plan", "-input=false", "-no-color", "-out=tfplan", *project_args(run_dir, project)], run_dir)
         if plan.returncode != 0:
             return {"status": "error", "step": "plan", "output": _tail(plan)}
         shown = run_tf(["show", "-json", "tfplan"], run_dir)
@@ -234,7 +297,7 @@ def plan_terraform(run_id: str) -> dict:
     except (subprocess.TimeoutExpired, json.JSONDecodeError) as exc:
         return {"status": "error", "reason": f"{type(exc).__name__}: {exc}"}
 
-    violations = evaluate_plan(plan_json, cost["total_high"], max_monthly_usd(), project)
+    violations = evaluate_plan(plan_json, cost["total_high"], max_monthly_usd(), project, service_project=service_project() or None)
     violations += existing_name_violations(plan_json, project)
     summary = {
         "run_id": run_id,
@@ -275,7 +338,7 @@ def _replan_within_approval(run_dir: Path, summary: dict, adopted: set | None = 
     Resources that already exist (done by an earlier partial apply) simply drop out of the plan.
     """
     project = summary["project"]
-    plan = run_tf(["plan", "-input=false", "-no-color", "-out=tfplan", "-var", f"project_id={project}"], run_dir)
+    plan = run_tf(["plan", "-input=false", "-no-color", "-out=tfplan", *project_args(run_dir, project)], run_dir)
     if plan.returncode != 0:
         return None, "planning again failed: " + _tail(plan, 600)
     shown = run_tf(["show", "-json", "tfplan"], run_dir)
@@ -285,7 +348,7 @@ def _replan_within_approval(run_dir: Path, summary: dict, adopted: set | None = 
         plan_json = json.loads(shown.stdout)
     except json.JSONDecodeError:
         return None, "could not read the new plan."
-    violations = evaluate_plan(plan_json, summary["cost"]["high"], max_monthly_usd(), project, adopted or set())
+    violations = evaluate_plan(plan_json, summary["cost"]["high"], max_monthly_usd(), project, adopted or set(), service_project=service_project() or None)
     if violations:
         return None, "; ".join(violations)
     approved = {c["address"] for c in summary["resources"]["changes"]}
@@ -337,7 +400,7 @@ def _adopt_existing(run_dir: Path, summary: dict, output: str) -> list[str]:
         make_id = IMPORT_ID.get(change["type"]) if change else None
         if not make_id or not change.get("name"):
             continue
-        res = run_tf(["import", "-input=false", "-no-color", "-var", f"project_id={project}", addr,
+        res = run_tf(["import", "-input=false", "-no-color", *project_args(run_dir, project), addr,
                       make_id(project, change["name"])], run_dir)
         if res.returncode == 0:
             audit.record("adopted_existing", run_dir.name, project=project, address=addr)

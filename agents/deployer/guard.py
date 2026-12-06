@@ -59,7 +59,7 @@ ALLOWED_TYPES = {
     "google_monitoring_uptime_check_config", "google_monitoring_dashboard",
     "google_compute_instance_template", "google_compute_region_instance_group_manager",
     "google_compute_region_health_check", "google_compute_region_backend_service", "google_compute_forwarding_rule",
-    "google_compute_network_peering",
+    "google_compute_network_peering", "google_compute_subnetwork_iam_member",
     "google_network_connectivity_hub", "google_network_connectivity_spoke",
     # Workload Identity Federation, disk snapshots and instance schedules, BigQuery views and routines, Pub/Sub schemas,
     # SLOs, Healthcare FHIR, network firewall policies, Cloud Deploy, central audit logging
@@ -154,8 +154,14 @@ def _config_refs(plan: dict, address: str, attribute: str) -> list[str]:
     return []
 
 
+# The Shared VPC chip may put these (and only these) in the optional service project; everything else must stay in the sandbox.
+SERVICE_PROJECT_TYPES = {"google_compute_instance", "google_service_account", "google_project_service", "google_project_iam_member",
+                         "google_compute_disk"}
+
+
 def evaluate_plan(plan: dict, cost_high: float, max_monthly_usd: float, project: str | None = None,
-                  adopted: frozenset | set = frozenset(), regions: tuple[str, ...] | None = None) -> list[str]:
+                  adopted: frozenset | set = frozenset(), regions: tuple[str, ...] | None = None,
+                  service_project: str | None = None) -> list[str]:
     """Return a list of violations (empty list means the plan may be deployed after human approval).
 
     `adopted` holds addresses of existing resources that were imported into the state; for those an in-place update is allowed.
@@ -177,7 +183,10 @@ def evaluate_plan(plan: dict, cost_high: float, max_monthly_usd: float, project:
         after = change.get("after") or {}
         if rtype not in ALLOWED_TYPES:
             violations.append(f"{addr}: resource type '{rtype}' is not on the deploy allowlist")
-        if project and after.get("project") not in (None, project):
+        if project and service_project and after.get("project") == service_project:
+            if rtype not in SERVICE_PROJECT_TYPES:
+                violations.append(f"{addr}: only VMs, disks, service accounts, IAM roles and APIs may be created in the service project '{service_project}'")
+        elif project and after.get("project") not in (None, project):
             violations.append(f"{addr}: would be created in project '{after.get('project')}', not the sandbox '{project}'")
         if project and rtype not in {"random_password", "random_id"} and "project" in after and after.get("project") is None:
             violations.append(f"{addr}: project is not set in the plan, refusing (could land in the wrong project)")
@@ -192,7 +201,7 @@ def evaluate_plan(plan: dict, cost_high: float, max_monthly_usd: float, project:
                                   f"for example Cloud KMS is cloudkms.googleapis.com)")
         if actions != ["create"] and not (addr in adopted and actions == ["update"]):
             violations.append(f"{addr}: only 'create' is allowed for a sandbox deploy, plan says {actions}")
-        if rtype == "google_project_iam_member":
+        if rtype in ("google_project_iam_member", "google_compute_subnetwork_iam_member"):
             role, member = str(after.get("role", "")), after.get("member")
             if role in PRIMITIVE_ROLES:
                 violations.append(f"{addr}: primitive role {role} is not allowed")
