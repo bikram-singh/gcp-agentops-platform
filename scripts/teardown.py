@@ -6,13 +6,13 @@ from dotenv import load_dotenv
 
 from agents.common import config
 from agents.deployer.teardown import destroy_run
-from agents.deployer.tools import PLATFORM_PROJECT, sandbox_project
+from agents.deployer.tools import PLATFORM_PROJECT, platform_project, sandbox_project
 
 
 def main(run_id: str) -> int:
     load_dotenv()
     project = sandbox_project()
-    if not project or project == PLATFORM_PROJECT:
+    if not project or project in (platform_project(), PLATFORM_PROJECT):
         print("Refusing: AGENTOPS_SANDBOX_PROJECT must be set and must not be the platform project.")
         return 1
     if not any((Path(config.OUTPUT_DIR) / run_id / m).exists() for m in ("APPLIED.json", "APPLY_FAILED.json")):

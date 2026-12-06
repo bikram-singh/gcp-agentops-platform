@@ -45,3 +45,28 @@ def test_blocked_destroy_recovers_with_a_targeted_apply(tmp_path, monkeypatch):
     assert len(applies) == 1 and "-target=google_workflows_workflow.w" in applies[0]
     assert not any("google_service_account" in a for a in applies[0])
     assert (run / "DESTROYED.json").exists()
+
+
+def test_unreadable_dataflow_job_is_taken_out_of_the_state_then_destroy_continues(tmp_path, monkeypatch):
+    run = tmp_path / "df-run"
+    run.mkdir()
+    (run / "main.tf").write_text('resource "google_dataflow_job" "j" {\n  name = "x"\n}\n')
+    (run / "APPLIED.json").write_text("{}")
+    monkeypatch.setattr(teardown.config, "OUTPUT_DIR", str(tmp_path))
+    monkeypatch.setattr(teardown, "sandbox_project", lambda: "sandbox-proj")
+    calls = []
+    destroys = iter([_done(1, "Error reading google_dataflow_job.j: Please make sure the service account exists"), _done(0, "Destroy complete")])
+
+    def fake(args, cwd, timeout=0):
+        calls.append(args)
+        if args[0] == "destroy":
+            return next(destroys)
+        if args[:2] == ["state", "list"]:
+            return _done(0, "google_dataflow_job.j\ngoogle_compute_network.n\n")
+        return _done(0)
+
+    monkeypatch.setattr(teardown, "run_tf", fake)
+    res = teardown.destroy_run("df-run")
+    assert res["status"] == "destroyed"
+    assert ["state", "rm", "google_dataflow_job.j"] in calls
+    assert (run / "DESTROYED.json").exists()

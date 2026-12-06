@@ -95,6 +95,10 @@ PAGE = r"""<!doctype html>
  textarea:focus,input:focus{border-color:var(--blue);box-shadow:0 0 0 3px rgba(31,95,207,.15);background:#fff}
  ::placeholder{color:#97a3bd}
  .chips{display:flex;flex-wrap:wrap;gap:.17rem;margin:.7rem 0 .2rem}
+ .cgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:.55rem;margin:.7rem 0 .3rem}
+ .cgroup{border:1px solid #dfe6f5;border-radius:10px;padding:.4rem .5rem .45rem;background:#fafcff}
+ .cgroup h4{margin:0 0 .3rem;font-size:.68rem;font-weight:700;color:#5a6a8c}
+ .cgroup .chips{margin:0}
  .chip{font:inherit;font-size:.66rem;color:var(--navy);background:#eaf0fc;border:1px solid #cfdcf6;border-radius:99px;padding:.125rem .36rem;cursor:pointer;margin:0;transition:.15s}
  .chip small{font-size:.8em;opacity:.8}
  .chip.tested{background:#e6f4ea;border-color:#b7dfc1;color:#146c2e}
@@ -334,13 +338,20 @@ const EXAMPLES=[
  ['Analytics Hub','An Analytics Hub private data exchange in asia-south1 with one listing that shares a small BigQuery dataset.'],
  ['Bigtable','A single-node Bigtable instance in asia-south1 with one table and one column family.'],
  ['Data Fusion','A Cloud Data Fusion Developer edition instance in asia-south1.'],
- ['Composer','A small Cloud Composer 3 environment in asia-south1 with its own service account and its own private DAG bucket.'],
+ ['Composer (Airflow)','A small Cloud Composer 3 environment in asia-south1 with its own service account and its own private DAG bucket.'],
  ['Insecure: public bucket','A public Cloud Storage bucket that anyone on the internet can read.'],
  ['Insecure: open firewall','A VM with a public IP and a firewall rule that allows SSH from 0.0.0.0/0.']];
+const GROUPS=[
+ ["Compute and workloads",["Cloud Deploy pipeline","Private VM","MIG + ILB","GKE Autopilot","GKE Standard","Cloud Function","Private Cloud Run","Workflow","Scheduled job","3-tier app","Spot VM + schedule","Gemini app"]],
+ ["Networking",["NCC (hub and spoke)","Certificate Manager","PSC","Private DNS","Load balancer","DNS peering hub","HA VPN","Network firewall policy","VPC peering"]],
+ ["Data engineering",["Data Fusion","BigQuery analytics","Analytics Hub","Dataplex","Dataproc","Pub/Sub to Storage","Composer (Airflow)","Streaming ingest","Dataflow"]],
+ ["Databases and storage",["Artifact Registry","Bigtable","Tasks + Firestore","BigQuery","Cloud Spanner","Healthcare FHIR","Cloud SQL","Filestore","Disk snapshot","Bucket + Pub/Sub","Memorystore Redis"]],
+ ["Security and operations",["Insecure: open firewall","Pub/Sub schema","WIF","Alerts + logs","Monitoring","Insecure: public bucket","Central audit log","SLO monitoring","Secrets + KMS"]]];
 let actions=false;
 const S={tested:[],tab:'design',run:null,runs:[],job:null,steps:[],base:[],text:'',err:'',detOpen:false,focus:null,delAsk:false};
 function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e;}
 function btn(txt,cls,fn){const b=el('button',cls,txt);b.onclick=fn;return b;}
+function ridLine(id,tag){const e=el(tag||'span','rid');e.append(el('b',null,'Run id:'),document.createTextNode('\u00a0\u00a0'),el('span','mono ridv',id));return e;}
 function cell(t){const td=document.createElement('td');if(t instanceof Node)td.append(t);else td.textContent=t==null?'':t;return td;}
 let LIMITS={max_live:3,warn_hours:1,auto_delete_hours:0,max_extensions:2,extend_hours:1};
 function mins(run){return run&&run.live_since?Math.max(0,Math.floor((Date.now()-Date.parse(run.live_since))/60000)):null;}
@@ -396,7 +407,7 @@ function itemsEl(run){
   return d;
 }
 function runCell(run,withItems){
-  const d=el('div');d.append(el('div','mono',run.run_id));
+  const d=el('div');d.append(ridLine(run.run_id,'div'));
   if(run.request)d.append(el('div','req',run.request));
   if(run.approved_by)d.append(el('div','by','Approved by '+run.approved_by+(run.approved_at?' on '+fmtWhen(run.approved_at):'')));
   if(withItems&&ageEl(run))d.append(ageEl(run));
@@ -624,7 +635,7 @@ function diagramBlock(g,run,live){
 }
 function runHeader(r){
   const h=el('div','runhead');
-  h.append(el('p',null,''));h.firstChild.append(el('b',null,'Run id  '),el('span',null,r.run_id));
+  h.append(ridLine(r.run_id,'p'));
   if(r.request)h.append(el('p','archreq',r.request));
   const bits=[];if(r.resources)bits.push(r.resources+' resources');
   if(r.cost)bits.push('USD '+r.cost.low+'-'+r.cost.high+' / Month');
@@ -697,15 +708,22 @@ function panelInner(){
     box.append(el('p','note','Describe the infrastructure in plain English. Nothing is created until you approve.'));
     const ta=el('textarea');ta.id='req';ta.placeholder='e.g. A private Cloud SQL Postgres instance with a VPC in asia-south1';ta.value=S.text;ta.oninput=()=>{S.text=ta.value;};
     box.append(ta);
-    const chips=el('div','chips');
-    for(const [l,t] of EXAMPLES){
-      const ok=S.tested.indexOf(t.split(/\s+/).join(' '))>=0;
-      const c=btn((ok?'\u2713 ':'')+l,'chip'+(ok?' tested':''),()=>{S.text=t;ta.value=t;ta.focus();});
-      const m=/^(.*?)\s*\((.*)\)$/.exec(l);
-      if(m){c.textContent=(ok?'\u2713 ':'')+m[1]+' ';c.append(el('small',null,'('+m[2]+')'));}
-      if(ok)c.title='Deployed successfully before';chips.append(c);}
-    chips.append(el('span','note','\u2713 = deployed successfully before'));
-    box.append(chips);
+    const byLabel={};for(const [l,t] of EXAMPLES)byLabel[l]=t;
+    const used={};GROUPS.forEach(g=>g[1].forEach(l=>{used[l]=1;}));
+    const groups=GROUPS.concat([['More',EXAMPLES.map(e=>e[0]).filter(l=>!used[l])]]).filter(g=>g[1].length);
+    const grid=el('div','cgrid');
+    for(const [gname,labels] of groups){
+      const gb=el('div','cgroup');gb.append(el('h4',null,gname));
+      const chips=el('div','chips');
+      for(const l of labels){
+        const t=byLabel[l];if(!t)continue;
+        const ok=S.tested.indexOf(t.split(/\s+/).join(' '))>=0;
+        const c=btn((ok?'\u2713 ':'')+l,'chip'+(ok?' tested':''),()=>{S.text=t;ta.value=t;ta.focus();});
+        const m=/^(.*?)\s*\((.*)\)$/.exec(l);
+        if(m){c.textContent=(ok?'\u2713 ':'')+m[1]+' ';c.append(el('small',null,'('+m[2]+')'));}
+        if(ok)c.title='Deployed successfully before';chips.append(c);}
+      gb.append(chips);grid.append(gb);}
+    box.append(grid,el('span','note','\u2713 = deployed successfully before'));
     const bar=el('div','bar');
     bar.append(btn(actions?'Design':'Design & plan','primary',startDesign));
     if(v==='design_failed')bar.append(el('span','note','The design job failed. You can try again.'));
@@ -714,7 +732,7 @@ function panelInner(){
     return;
   }
   const run=r?el('p','note'):null;
-  if(r){run.textContent='';run.append(el('strong','','Run id: '),el('strong','mono',r.run_id));}
+  if(r){run.textContent='';run.append(ridLine(r.run_id));}
   if(v==='designing'){
     const n=designState(S.job.steps,false).filter(x=>x==='done').length;
     box.append(busyHead('Designing'),el('p','note blink','Architect, then Terraform and Security review (up to 3 tries), then FinOps. This takes a few minutes. '+n+' of 4 agents finished.'),...(S.dupNote?[el('p','note',S.dupNote)]:[]),details());return;
@@ -803,7 +821,7 @@ function panelInner(){
 function bridge(box,v,r,toDeploy){
   if(toDeploy){
     box.append(el('h2',null,v==='destroyed'?'Resources deleted':'Continue in the Deploy tab'));
-    if(r){const p=el('p','note');p.textContent='';p.append(el('strong','','Run id: '),el('strong','mono',r.run_id));box.append(p);
+    if(r){const p=el('p','note');p.append(ridLine(r.run_id));box.append(p);
       const tl=el('div','tiles');tl.append(tile('Status',LABEL[r.status]||r.status),tile('Resources',r.resources),tile('Cost / month',costText(r)));box.append(tl);}
     const bar=el('div','bar');
     if(v!=='destroyed')bar.append(btn('Continue to Deploy','primary',()=>showTab('deploy')));

@@ -13,6 +13,12 @@ resource "google_project_service" "datafusion" {
   service            = "datafusion.googleapis.com"
   disable_on_destroy = false
 }
+resource "google_project_service_identity" "datafusion" {
+  provider   = google-beta
+  project    = var.project_id
+  service    = "datafusion.googleapis.com"
+  depends_on = [google_project_service.datafusion]
+}
 resource "google_data_fusion_instance" "main" {
   project                       = var.project_id
   name                          = "fusion-${random_id.suffix.hex}"
@@ -22,5 +28,5 @@ resource "google_data_fusion_instance" "main" {
   enable_stackdriver_monitoring = false
   private_instance              = false
   labels                        = { app = "agentops" }
-  depends_on                    = [google_project_service.datafusion]
+  depends_on                    = [google_project_service_identity.datafusion]
 }

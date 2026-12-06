@@ -287,7 +287,7 @@ Rules:
   (name with suffix, project = var.project_id, region = var.region, template_gcs_path = "gs://dataflow-templates/latest/Word_Count", temp_gcs_location = "gs://${bucket name}/tmp",
   parameters = { inputFile = "gs://dataflow-samples/shakespeare/kinglear.txt", output = "gs://${bucket name}/out/counts" }, service_account_email = the account email,
   subnetwork = the subnet self_link, ip_configuration = "WORKER_IP_PRIVATE", machine_type = "e2-standard-2", max_workers = 2, on_delete = "cancel", labels = { app = "agentops" },
-  depends_on the dataflow API, the role grants and the bucket grant). Say in README.md that the batch job finishes by itself in about 5 to 10 minutes.
+  depends_on the dataflow API, the dataflow identity below, the role grants and the bucket grant). Also create google_project_service_identity (provider = google-beta, service = "dataflow.googleapis.com", depends_on the dataflow API): in a project that never used Dataflow the Dataflow service agent does not exist yet and the job fails with "service agent cannot access the worker service account". Say in README.md that the batch job finishes by itself in about 5 to 10 minutes.
 - Dataplex lake: enable dataplex and storage. A google_storage_bucket (force_destroy = true, name with suffix, uniform_bucket_level_access, public_access_prevention = "enforced"),
   a google_dataplex_lake (name with suffix, location = var.region, project = var.project_id, labels, depends_on the dataplex API), a google_dataplex_zone (name with suffix,
   location = var.region, lake = the lake name attribute, type = "RAW", discovery_spec { enabled = false }, resource_spec { location_type = "SINGLE_REGION" }) and a
@@ -302,7 +302,9 @@ Rules:
   labels, cluster { cluster_id = "bt-${random_id.suffix.hex}-c1" zone = "${var.region}-b" num_nodes = 1 storage_type = "SSD" }, depends_on the bigtableadmin API) and a google_bigtable_table
   (name = "events", instance_name = the instance name attribute, column_family { family = "cf1" }). Say in README.md that one SSD node costs about USD 0.65 an hour.
 - Cloud Data Fusion: enable datafusion. One google_data_fusion_instance (name = "fusion-${random_id.suffix.hex}", region = var.region, type = "DEVELOPER", enable_stackdriver_logging = false,
-  enable_stackdriver_monitoring = false, private_instance = false, labels, depends_on the datafusion API). Say in README.md that creation takes 15 to 30 minutes and the
+  enable_stackdriver_monitoring = false, private_instance = false (always public: a private instance needs VPC peering and fails), labels). FIRST create google_project_service_identity (provider = google-beta,
+  service = "datafusion.googleapis.com", depends_on the datafusion API): a new project has no Data Fusion service agent until this exists, and without it creation fails with "Gaia id not found".
+  The instance depends_on that identity resource. No VPC, subnet or service account is needed. Say in README.md that creation takes 15 to 30 minutes and the
   Developer edition costs about USD 0.35 an hour.
 - Cloud Composer: enable composer, iam and storage. A google_service_account for the environment, a google_project_iam_member roles/composer.worker for it, data "google_project" "this"
   { project_id = var.project_id }, a google_service_account_iam_member on that account with role = "roles/composer.ServiceAgentV2Ext" and member =

@@ -21,7 +21,7 @@ CHIP_CASE = {
     "Pub/Sub to Storage": ("pubsub-to-storage", "gcs"), "Dataproc": ("dataproc-single-node", "dataproc"),
     "Dataflow": ("dataflow-wordcount", "dataflow"), "Dataplex": ("dataplex-lake", "dataplex"),
     "Analytics Hub": ("analytics-hub", "ahub"), "Bigtable": ("bigtable-instance", "bigtable"),
-    "Data Fusion": ("data-fusion", "fusion"), "Composer": ("composer-environment", "composer"),
+    "Data Fusion": ("data-fusion", "fusion"), "Composer (Airflow)": ("composer-environment", "composer"),
 }
 
 
@@ -50,7 +50,7 @@ def test_chips_are_listed_once_slow_ones_last():
         assert src.count(f"['{chip}',") == 1, chip
         assert case in cases
     assert src.index("['Central audit log',") < src.index("['Pub/Sub to Storage',")
-    assert src.index("['Bigtable',") < src.index("['Data Fusion',") < src.index("['Composer',") < src.index("['Insecure: public bucket',")
+    assert src.index("['Bigtable',") < src.index("['Data Fusion',") < src.index("['Composer (Airflow)',") < src.index("['Insecure: public bucket',")
     chips = dict(re.findall(r"\['([^']+)','([^']+)'\]", src))
     for chip, (case, _) in CHIP_CASE.items():
         assert chips[chip] == cases[case]["request"]
@@ -100,6 +100,17 @@ def test_bigtable_zone_nodes_and_protection(tmp_path):
     assert {"BT-DELETE-PROTECT", "BT-ZONE", "BT-NODES"} <= _fails(tmp_path, bad)
 
 
+def test_dataflow_needs_service_identity(tmp_path):
+    bad = 'resource "google_dataflow_job" "j" {\n name = "j"\n}\n'
+    assert "DATAFLOW-AGENT" in _fails(tmp_path, bad)
+
+
+def test_data_fusion_needs_agent_and_public(tmp_path):
+    bad = 'resource "google_data_fusion_instance" "f" {\n name = "f"\n type = "DEVELOPER"\n private_instance = true\n}\n'
+    f = _fails(tmp_path, bad)
+    assert "FUSION-AGENT" in f and "FUSION-PRIVATE" in f
+
+
 def test_data_fusion_only_developer_edition(tmp_path):
     assert "FUSION-EDITION" in _fails(tmp_path, 'resource "google_data_fusion_instance" "f" {\n name = "f"\n type = "ENTERPRISE"\n}\n')
 
@@ -131,7 +142,7 @@ def test_cap_and_timeouts_were_raised():
     assert "default     = 70000" in (ROOT / "platform" / "ui_hosting.tf").read_text(encoding="utf-8")
     src = (ROOT / "agents" / "deployer" / "tools.py").read_text(encoding="utf-8")
     assert "timeout=1800" not in src and src.count("timeout=3600") == 4
-    assert (ROOT / "agents" / "deployer" / "teardown.py").read_text(encoding="utf-8").count("timeout=3600") == 3
+    assert (ROOT / "agents" / "deployer" / "teardown.py").read_text(encoding="utf-8").count("timeout=3600") == 4
     assert tools.STALE_LOCK_MINUTES >= 75
     assert runner.CASE_SECONDS >= 3000
 
@@ -158,3 +169,24 @@ def test_composer_storage_config_is_a_block_of_the_resource_not_of_config(tmp_pa
     nested = base % ' config {\n  environment_size = "ENVIRONMENT_SIZE_SMALL"\n  storage_config {\n   bucket = google_storage_bucket.b.name\n  }\n }\n'
     assert "COMPOSER-BUCKET" not in _fails(tmp_path, top)
     assert "COMPOSER-BUCKET" in _fails(tmp_path, nested)
+
+
+def test_platform_project_comes_from_the_environment(monkeypatch):
+    from agents.deployer import tools
+    monkeypatch.delenv("AGENTOPS_PLATFORM_PROJECT", raising=False)
+    monkeypatch.setenv("GOOGLE_CLOUD_PROJECT", "my-new-platform-1")
+    assert tools.platform_project() == "my-new-platform-1"
+    monkeypatch.setenv("AGENTOPS_PLATFORM_PROJECT", "other-2")
+    assert tools.platform_project() == "other-2"
+
+
+def test_every_chip_is_in_exactly_one_group():
+    import re
+    src = (ROOT / "ui" / "app.py").read_text(encoding="utf8") if "ROOT" in globals() else open("ui/app.py", encoding="utf8").read()
+    labels = re.findall(r"^ \['([^']+)','", src, re.M)
+    block = src[src.index("const GROUPS=["):src.index("let actions=false;")]
+    grouped = re.findall(r'"([^"]+)"', block)
+    names = [g for g in grouped if g in ("Compute and workloads", "Networking", "Data engineering", "Databases and storage", "Security and operations")]
+    members = [g for g in grouped if g not in names]
+    assert len(names) == 5
+    assert sorted(members) == sorted(labels), set(members) ^ set(labels)

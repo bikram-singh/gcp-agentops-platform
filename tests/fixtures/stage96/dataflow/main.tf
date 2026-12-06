@@ -13,6 +13,12 @@ resource "google_project_service" "dataflow" {
   service            = "dataflow.googleapis.com"
   disable_on_destroy = false
 }
+resource "google_project_service_identity" "dataflow" {
+  provider   = google-beta
+  project    = var.project_id
+  service    = "dataflow.googleapis.com"
+  depends_on = [google_project_service.dataflow]
+}
 resource "google_project_service" "compute" {
   project            = var.project_id
   service            = "compute.googleapis.com"
@@ -101,5 +107,5 @@ resource "google_dataflow_job" "wordcount" {
     inputFile = "gs://dataflow-samples/shakespeare/kinglear.txt"
     output    = "gs://${google_storage_bucket.work.name}/out/counts"
   }
-  depends_on = [google_project_service.dataflow, google_project_iam_member.worker, google_storage_bucket_iam_member.work_admin, google_compute_firewall.internal]
+  depends_on = [google_project_service_identity.dataflow, google_project_iam_member.worker, google_storage_bucket_iam_member.work_admin, google_compute_firewall.internal]
 }

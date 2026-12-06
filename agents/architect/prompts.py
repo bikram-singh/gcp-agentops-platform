@@ -22,6 +22,7 @@ Rules:
   datasets and FHIR stores, Cloud Deploy delivery pipelines and targets, and Cloud Run services that call Vertex AI (Gemini) through
   roles/aiplatform.user, and data engineering: Dataproc (single-node cluster), Dataflow (batch template jobs), Dataplex (lake, zone, asset),
   Analytics Hub (exchange and listing), Bigtable, Cloud Data Fusion (Developer edition), Cloud Composer 3 (small environment) and Pub/Sub to Cloud Storage subscriptions.
+  Cloud Data Fusion is always a public Developer instance with no VPC, subnet, peering range or extra service account (a private instance needs VPC peering and fails here).
   Datastream and Looker cannot be deployed here (they need a real source database or a Looker licence).
   Never add Cloud NAT or a Cloud Router unless the request asks for outbound internet access or names them (they cost money every hour).
   Cloud Run that must reach a private VPC resource (for example Cloud SQL) uses a Serverless VPC Access connector, never Direct VPC egress

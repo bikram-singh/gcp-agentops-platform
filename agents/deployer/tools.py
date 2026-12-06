@@ -21,7 +21,12 @@ from .guard import evaluate_plan, summarize_plan
 from .exists import existing_name_violations
 from .labels import write_labels
 
-PLATFORM_PROJECT = "gcp-agentops-platform"
+PLATFORM_PROJECT = "gcp-agentops-platform"  # only the default; the real value comes from AGENTOPS_PLATFORM_PROJECT / GOOGLE_CLOUD_PROJECT
+
+
+def platform_project() -> str:
+    """The project the UI itself runs in. The sandbox must never be this project. Set in Terraform (var.project_id) or .env."""
+    return (os.getenv("AGENTOPS_PLATFORM_PROJECT") or os.getenv("GOOGLE_CLOUD_PROJECT") or PLATFORM_PROJECT).strip()
 _RUN_ID = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")
 
 
@@ -174,7 +179,7 @@ def _prepare(run_id: str) -> tuple[Path | None, dict | None]:
     if not _RUN_ID.match(run_id):
         return None, {"status": "refused", "reason": "invalid run_id"}
     project = sandbox_project()
-    if not project or project == PLATFORM_PROJECT:
+    if not project or project in (platform_project(), PLATFORM_PROJECT):
         return None, {"status": "refused", "reason": "AGENTOPS_SANDBOX_PROJECT must be set to a project other than the platform project"}
     run_dir = Path(config.OUTPUT_DIR) / run_id
     if not run_dir.is_dir():

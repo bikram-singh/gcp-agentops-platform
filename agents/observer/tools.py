@@ -5,7 +5,7 @@ import re
 from pathlib import Path
 
 from agents.common import audit, config
-from agents.deployer.tools import PLATFORM_PROJECT, run_tf, sandbox_project
+from agents.deployer.tools import PLATFORM_PROJECT, platform_project, run_tf, sandbox_project
 
 _RUN_ID = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")
 
@@ -23,7 +23,7 @@ def check_deployment(run_id: str) -> dict:
         return {"healthy": False, "error": "invalid run_id"}
     project = sandbox_project()
     run_dir = Path(config.OUTPUT_DIR) / run_id
-    if not project or project == PLATFORM_PROJECT:
+    if not project or project in (platform_project(), PLATFORM_PROJECT):
         return {"healthy": False, "error": "sandbox project is not configured safely"}
     if not (run_dir / "APPLIED.json").exists():
         return {"healthy": False, "error": "run has not been applied"}

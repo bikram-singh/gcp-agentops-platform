@@ -7,7 +7,7 @@ from pathlib import Path
 
 from agents.common import audit, config
 
-from .tools import PLATFORM_PROJECT, run_tf, sandbox_project
+from .tools import PLATFORM_PROJECT, platform_project, run_tf, sandbox_project
 
 
 # Resources whose provider default is "protected": a destroy fails until the flag is false.
@@ -42,7 +42,7 @@ def protected_addresses(run_dir: Path) -> list[str]:
 
 def destroy_run(run_id: str) -> dict:
     project = sandbox_project()
-    if not project or project == PLATFORM_PROJECT:
+    if not project or project in (platform_project(), PLATFORM_PROJECT):
         return {"status": "refused", "reason": "AGENTOPS_SANDBOX_PROJECT must be set and must not be the platform project."}
     run_dir = Path(config.OUTPUT_DIR) / run_id
     marker = next((m for m in ("APPLIED.json", "APPLY_FAILED.json", "APPLYING.json") if (run_dir / m).exists()), None)
@@ -63,6 +63,18 @@ def destroy_run(run_id: str) -> dict:
             output = (result.stdout + result.stderr)[-3000:]
         else:
             output = (step.stdout + step.stderr)[-3000:]
+    if result.returncode != 0 and "google_dataflow_job" in output:
+        # A Dataflow job that cannot even be read (for example its worker service account is already gone) blocks the whole destroy.
+        # A Dataflow job is never deleted, only cancelled, and a job that cannot be read cannot be cancelled either, so it is taken
+        # out of the state and the rest is destroyed. A finished or failed job costs nothing.
+        listing = run_tf(["state", "list"], run_dir, timeout=300)
+        jobs = [a for a in (listing.stdout.splitlines() if listing.returncode == 0 else []) if a.startswith("google_dataflow_job.")]
+        if jobs:
+            rm = run_tf(["state", "rm", *jobs], run_dir, timeout=300)
+            audit.record("state_removed_dataflow_job", run_id, jobs=jobs, ok=rm.returncode == 0)
+            if rm.returncode == 0:
+                result = run_tf(["destroy", "-auto-approve", "-input=false", "-no-color", "-var", f"project_id={project}"], run_dir, timeout=3600)
+                output = (result.stdout + result.stderr)[-3000:]
     if result.returncode != 0:
         audit.record("destroy_failed", run_id, project=project)
         if "serverless-ipv4" in output or "resourceInUseByAnotherResource" in output:

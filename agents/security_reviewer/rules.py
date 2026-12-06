@@ -1006,6 +1006,9 @@ def rule_dataflow(resources):
                                "Set subnetwork = google_compute_subnetwork.<name>.self_link and ip_configuration = \"WORKER_IP_PRIVATE\"."))
         if str(attr(r.body, "on_delete", "")).strip('"') != "cancel":
             out.append(Finding("DATAFLOW-DELETE", "FAIL", r.addr, "The job would keep running after delete (on_delete is not cancel).", 'Set on_delete = "cancel".'))
+        if not any(i.type == "google_project_service_identity" and "dataflow" in str(attr(i.body, "service", "")) for i in resources):
+            out.append(Finding("DATAFLOW-AGENT", "FAIL", r.addr, "No Dataflow service identity: in a project that never used Dataflow the service agent does not exist yet, and the job fails with 'service agent cannot access the worker service account'.",
+                               'Add google_project_service_identity (provider = google-beta, service = "dataflow.googleapis.com", depends_on the API) and make the job depends_on it.'))
         mw = str(attr(r.body, "max_workers", "")).strip('"')
         if not mw.isdigit() or int(mw) > 3:
             out.append(Finding("DATAFLOW-WORKERS", "FAIL", r.addr, "max_workers is missing or above 3, so cost is not bounded.", "Set max_workers = 2."))
@@ -1067,6 +1070,11 @@ def rule_data_fusion(resources):
     for r in _of(resources, "google_data_fusion_instance"):
         if str(attr(r.body, "type", "")).strip('"') != "DEVELOPER":
             out.append(Finding("FUSION-EDITION", "FAIL", r.addr, "Only the DEVELOPER edition is cheap enough (BASIC and ENTERPRISE cost several times more).", 'Set type = "DEVELOPER".'))
+        if str(attr(r.body, "private_instance", "false")).strip('"').lower() == "true":
+            out.append(Finding("FUSION-PRIVATE", "FAIL", r.addr, "A private Data Fusion instance needs VPC peering and a reserved range, and fails in this sandbox.", "Set private_instance = false and remove network_config."))
+        if not any(i.type == "google_project_service_identity" and "datafusion" in str(attr(i.body, "service", "")) for i in resources):
+            out.append(Finding("FUSION-AGENT", "FAIL", r.addr, "No Data Fusion service identity: in a project that never used Data Fusion the service agent does not exist yet, and creation fails with 'Gaia id not found'.",
+                               'Add google_project_service_identity (provider = google-beta, service = "datafusion.googleapis.com", depends_on the API) and make the instance depends_on it.'))
     return out
 
 
